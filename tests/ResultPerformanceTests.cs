@@ -11,6 +11,8 @@ namespace DevShield
         public static void Run()
         {
             SourceFiles();
+            ReevaluatePackages();
+            CompareSpellings();
             var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "shield-result-" + Guid.NewGuid().ToString("N")));
             try
             {
@@ -19,6 +21,39 @@ namespace DevShield
                 CancelAfterPreview(root.CreateSubdirectory("cancel").FullName);
             }
             finally { root.Delete(true); }
+        }
+
+        // O mesmo inventário volta a ser consultado quando chega outra lista local.
+        private static void ReevaluatePackages()
+        {
+            var index = new FolderIndex(Path.GetTempPath());
+            var report = new FileReport();
+            for (int i = 0; i < 1000; i++) report.Packages.Add(new Package("PyPI", "demopackage" + i, "1.2.3"));
+            index.Files.Add(index.Root + "requirements.txt", report);
+            ScanResult.Create(index, null, null);
+
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            var result = ScanResult.Create(index, null, null);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check.Equal(1000, result.PackageCount, "Preservar todas as versões na reavaliação");
+            Check.True(bytes < 220 * 1024, "Evitar remontar as chaves de cada versão. Bytes alocados " + bytes);
+        }
+
+        // Nomes comuns em locks devem passar por todas as comparações sem copiar os sufixos.
+        private static void CompareSpellings()
+        {
+            var scan = new FileScan();
+            var names = new string[1000];
+            for (int i = 0; i < names.Length; i++) names[i] = "lib" + (100 + i % 900);
+            PackageSpelling.Check(scan, "npm", names[0]);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            foreach (string name in names) PackageSpelling.Check(scan, "npm", name);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check.Equal(0, scan.Report.Findings.Count, "Não sinalizar nomes sem semelhança");
+            Check.True(bytes < 256 * 1024, "Evitar cópias na comparação de grafia. Bytes alocados " + bytes);
+            foreach (string name in new[] { "lodahs", "lodxash", "lodsh", "lodasz" })
+                PackageSpelling.Check(scan, "npm", name);
+            Check.Equal(4, scan.Report.Findings.Count, "Manter troca, inclusão, omissão e substituição de letras");
         }
 
         // Reavaliar as fontes não deve alocar um novo caminho por arquivo já classificado.

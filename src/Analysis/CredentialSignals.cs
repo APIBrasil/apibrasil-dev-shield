@@ -7,17 +7,39 @@ namespace DevShield
     // Só nomes fixos de tipos de credencial chegam ao relatório. Não copiar trechos, URLs nem capturas.
     internal static class CredentialSignals
     {
+        [Flags]
+        private enum Field { None = 0, Generic = 1, ApiBrasil = 2, Aws = 4, All = Generic | ApiBrasil | Aws }
+
+        private const int MaxSpacing = 20;
         private static readonly Regex PrivateKey = FileScan.Pattern(
             @"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----");
-        private static readonly Regex Assignment = FileScan.Pattern(
-            @"(?:\b|_)(?:(?<api>apibrasil[_-]?(?:(?:device|bearer)[_-]?token|token|(?:api|secret)[_-]?key)|" +
-            @"device[_-]?token)|(?<aws>aws_secret_access_key)|(?:api|secret|private)[_-]?key|(?:client|api)[_-]?secret|" +
-            @"(?:(?:access|bearer|auth|refresh)[_-]?)?token|password|passwd|secret|authorization)" +
-            @"['""]?[ \t]{0,20}(?:=>|:|=)[ \t]{0,20}(?<quote>['""\x60])?(?<bearer>bearer[ \t]+)?" +
-            @"(?(quote)(?<value>[^'""\x60\s\\]{12,512})\k<quote>|" +
-            @"(?<value>[a-z0-9_./+=@!%:#^-]{12,512})(?=[\s;,}\]]|\z))", RegexOptions.Compiled);
+        private const RegexOptions FromEnd = RegexOptions.RightToLeft | RegexOptions.Compiled;
+        private static readonly Regex ApiBrasil = FileScan.Pattern(
+            @"(?:\b|_)(?:apibrasil[_-]?(?:(?:device|bearer)[_-]?token|token|(?:api|secret)[_-]?key)|device[_-]?token)\G", FromEnd);
+        private static readonly Regex Aws = FileScan.Pattern(@"(?:\b|_)aws_secret_access_key\G", FromEnd);
+        private static readonly Regex Generic = FileScan.Pattern(
+            @"(?:\b|_)(?:(?:api|secret|private)[_-]?key|(?:client|api)[_-]?secret|" +
+            @"(?:(?:access|bearer|auth|refresh)[_-]?)?token|password|passwd|secret|authorization)\G", FromEnd);
+        private static readonly Regex Declaration = FileScan.Pattern(
+            @"\b(?:const|let|var)[ \t]+[a-z_$][a-z_0-9$]*[ \t]*\G", FromEnd);
+        private static readonly Regex TerminatedReference = FileScan.Pattern(
+            @"\G=[ \t]*[a-z_][a-z_0-9]{11,511}[ \t]*;", RegexOptions.Compiled);
+        private static readonly string Assignment = @"\G(?:=>|:|=)[ \t]{0," + MaxSpacing + "}";
+        private const string Quoted =
+            @"(?<quote>['""\x60])(?:bearer[ \t]+)?(?<value>[^'""\x60\s\\]{12,512})\k<quote>";
+        private const string Literal = @"(?<value>[a-z0-9_./+=@!%:#^-]{12,512})";
+        private const string Header = @"bearer[ \t]+" + Literal + @"(?=['""\x60\s;,}\]]|\z)";
+        private const string Delimiter = @"(?=[\s;,}\]]|\z)";
+        private const string Bare = Literal + Delimiter;
+        // No código, rejeitar um identificador simples antes de alocar a captura.
+        private const string SkipReference = @"(?![a-z_][a-z_0-9]{11,511}" + Delimiter + ")";
+        private static readonly Regex Code = FileScan.Pattern(
+            Assignment + "(?:" + Quoted + "|" + Header + "|" + SkipReference + Bare + ")", RegexOptions.Compiled);
+        private static readonly Regex Configuration = FileScan.Pattern(
+            Assignment + "(?:" + Quoted + "|" + Header + "|" + Bare + ")", RegexOptions.Compiled);
+        private const string Example = @"(?:seu|sua|your|example|exemplo|insira|replace|dummy|placeholder|changeme|redacted|sample)(?:[_-]|\d)";
         private static readonly Regex Placeholder = FileScan.Pattern(
-            @"\A(?:(?:seu|sua|your|example|exemplo|insira|replace|dummy|placeholder|changeme|redacted|sample)(?:[_-]|\d)|" +
+            @"\A(?:" + Example + @"|<" + Example + @"[a-z0-9_-]*>\z|%[a-z_][a-z_0-9-]*%\z|" +
             @"(?:process|os|config|settings|env|this|self|options)\.|(?:https?|file)://|\$[a-z_{]|\{\{)|" +
             @"(?:token|password|passwd|secret|api[_-]?key)(?:[_-]?(?:here|aqui|v?\d+))?\z|\$\{");
         private static readonly Regex Identifier = FileScan.Pattern(@"\A[a-z_][a-z_0-9]*(?:\.[a-z_][a-z_0-9]*)*\z");
@@ -42,21 +64,36 @@ namespace DevShield
             foreach (var format in CredentialFormat.All)
                 if (format.Contains(text)) Report(scan, format.Title);
 
-            if (!MayAssignCredential(text)) return;
-            for (var match = Assignment.Match(text); match.Success; match = match.NextMatch())
+            Field reported = Field.None;
+            for (int i = 1; i < text.Length; i++)
             {
+                if (text[i] != '=' && text[i] != ':') continue;
+                Field field = IdentifyField(text, i, reported);
+                if (field == Field.None || (reported & field) != 0) continue;
+                var pattern = configuration || !IsCodeAssignment(text, i, field) ? Configuration : Code;
+                var match = pattern.Match(text, i);
+                if (!match.Success) continue;
+                i += match.Length - 1;
                 string value = match.Groups["value"].Value;
                 if (Placeholder.IsMatch(value) || CredentialFormat.ReservedPrefix.IsMatch(value)) continue;
-                if (!configuration && !match.Groups["quote"].Success && !match.Groups["bearer"].Success &&
-                    !match.Groups["api"].Success && !match.Groups["aws"].Success && Identifier.IsMatch(value)) continue;
                 if (!LooksLikeSecret(value)) continue;
-                if (match.Groups["api"].Success)
+                if (field == Field.ApiBrasil)
                     Report(scan, "Possível token ou chave da APIBrasil no projeto");
-                else if (match.Groups["aws"].Success)
+                else if (field == Field.Aws)
                     Report(scan, "Possível chave secreta AWS no projeto");
-                else Report(scan, "Possível credencial gravada no projeto");
-                break;
+                else
+                    Report(scan, "Possível credencial gravada no projeto");
+                reported |= field;
+                if (reported == Field.All) break;
             }
+        }
+
+        // Um arquivo de código pode conter linhas de configuração de serviços sem aspas.
+        private static bool IsCodeAssignment(string text, int separator, Field field)
+        {
+            if (field == Field.Generic) return true;
+            return text[separator] == '=' &&
+                (Declaration.IsMatch(text, separator) || TerminatedReference.IsMatch(text, separator));
         }
 
         private static bool LooksLikeSecret(string value)
@@ -87,22 +124,30 @@ namespace DevShield
             return value.Distinct().Take(8).Count() == 8;
         }
 
-        private static bool MayAssignCredential(string text)
+        // \G limita cada regra ao nome imediatamente anterior ao separador ou ao valor que o segue.
+        private static Field IdentifyField(string text, int separator, Field reported)
         {
-            // Antes de executar a expressão sobre todo o arquivo, procurar o fim de um nome de
-            // Assignment (token, authorization, key, secret, password ou passwd). A regex decide o caso Unicode.
-            for (int i = 1; i < text.Length; i++)
-            {
-                if (text[i] != '=' && text[i] != ':') continue;
-                int end = i - 1;
-                while (end >= 0 && (text[end] == ' ' || text[end] == '\t')) end--;
-                if (end >= 0 && (text[end] == '\'' || text[end] == '"')) end--;
-                if (end < 0) continue;
-                char c = text[end];
-                if (c > 127 || c == 'n' || c == 'N' || c == 'y' || c == 'Y' ||
-                    c == 't' || c == 'T' || c == 'd' || c == 'D') return true;
-            }
-            return false;
+            int end = separator - 1;
+            while (end >= 0 && (text[end] == ' ' || text[end] == '\t')) end--;
+            if (separator - end - 1 > MaxSpacing) return Field.None;
+            if (end >= 0 && (text[end] == '\'' || text[end] == '"')) end--;
+            if (end < 0) return Field.None;
+            char c = text[end];
+            bool key = c == 'y' || c == 'Y' || c > 127;
+            bool token = c == 'n' || c == 'N' || c > 127;
+            if (key && Aws.IsMatch(text, end + 1)) return Field.Aws;
+            if ((key || token) && HasPrefix(text, end, key ? "key" : "token") &&
+                ApiBrasil.IsMatch(text, end + 1)) return Field.ApiBrasil;
+            if ((reported & Field.Generic) != 0) return Field.None;
+            if ((key || token || c == 't' || c == 'T' || c == 'd' || c == 'D') &&
+                Generic.IsMatch(text, end + 1)) return Field.Generic;
+            return Field.None;
+        }
+
+        private static bool HasPrefix(string text, int end, string suffix)
+        {
+            int index = end - suffix.Length;
+            return index >= 0 && (text[index] == '_' || text[index] == '-' || Char.IsLetter(text[index]));
         }
 
         private static void Report(FileScan scan, string title)

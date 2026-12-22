@@ -10,7 +10,7 @@ namespace DevShield
     internal sealed class Preferences : Form
     {
         private const string PrivacyPolicy = "https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/docs/privacidade.md";
-        private readonly CheckBox startup, osv, extensions;
+        private readonly CheckBox startup, osv, extensions, autoUpdateLists;
         private readonly TextBox key;
         private readonly Label note, keyLabel, description;
         private readonly RadioButton[] choices = new RadioButton[FeedCatalog.All.Length];
@@ -21,6 +21,7 @@ namespace DevShield
         internal Action<string> Navigate = url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         public bool AutoStart { get { return startup != null && startup.Checked; } }
         public bool WatchExtensions { get { return extensions.Checked; } }
+        public bool AutoUpdateLists { get { return autoUpdateLists.Checked; } }
         public bool Osv { get { return osv.Checked; } }
         public string AuthKey { get { return key.Text.Trim(); } }
         public event Func<bool> Saving;
@@ -29,7 +30,7 @@ namespace DevShield
         {
             this.updater = updater;
             SuspendLayout();
-            var body = new DialogBody(this, "Fontes e ajustes", "\uE713", 768, columns: 2);
+            var body = new DialogBody(this, "Fontes e ajustes", "\uE713", 888, columns: 2);
             Control first;
             if ((package ?? WindowsPackage.Current).HasIdentity)
             {
@@ -50,7 +51,11 @@ namespace DevShield
             Link(body, "Política de privacidade", PrivacyPolicy,
                 "Não foi possível abrir a política. Confira o navegador padrão e tente de novo.", 32);
             body.Section("Listas de URLs e pacotes", true);
-            body.Paragraph("Escolha uma lista para atualizar. O monitor usa todas as listas salvas neste computador.");
+            autoUpdateLists = Toggle(body, "Atualizar listas automaticamente a cada 24 horas", original.AutoUpdateLists);
+            autoUpdateLists.AccessibleDescription = "Baixa as cinco listas públicas e, com a chave salva, a do URLhaus. " +
+                "Listas importadas ou de origem desconhecida só mudam quando você as baixa manualmente.";
+            body.Paragraph(autoUpdateLists.AccessibleDescription, 0, 32);
+            body.Paragraph("Escolha uma lista para baixar ou importar. O monitor usa todas as listas salvas.", 8);
             for (int i = 0; i < choices.Length; i++)
             {
                 var source = FeedCatalog.All[i];
@@ -187,7 +192,7 @@ namespace DevShield
             if (IsDisposed) return;
             import.Enabled = Download.Enabled = !updater.Busy;
             foreach (var choice in choices) choice.Enabled = !updater.Busy;
-            note.ForeColor = updater.Busy ? Theme.Sky : status.Length == 0 ? Theme.Muted : updated ? Theme.Mint : Theme.Amber;
+            note.ForeColor = status.Length == 0 ? Theme.Muted : updater.Failed ? Theme.Amber : updated ? Theme.Mint : Theme.Sky;
             note.Text = status.Length == 0 ? LocalStatus() : status;
         }
 

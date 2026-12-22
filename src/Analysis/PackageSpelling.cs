@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace DevShield
@@ -32,10 +31,11 @@ namespace DevShield
             {
                 if (!IsSimilar(lower, candidate)) continue;
                 string label = ecosystem + "/" + name;
-                if (!scan.Report.Findings.Any(f => f.Area == Protection.Typos && f.Package == label))
-                    scan.Report.Findings.Add(new Finding("Revisar", "Nome de pacote parecido",
-                        "O nome lembra “" + candidate + "”. Confira a grafia e o mantenedor antes de instalar.",
-                        label, Protection.Typos));
+                foreach (var finding in scan.Report.Findings)
+                    if (finding.Area == Protection.Typos && finding.Package == label) return;
+                scan.Report.Findings.Add(new Finding("Revisar", "Nome de pacote parecido",
+                    "O nome lembra “" + candidate + "”. Confira a grafia e o mantenedor antes de instalar.",
+                    label, Protection.Typos));
                 return;
             }
         }
@@ -49,11 +49,13 @@ namespace DevShield
             while (i < shorter.Length && shorter[i] == longer[i]) i++;
             // Evita marcar extensões pelo simples acréscimo de uma letra no fim.
             if (i == shorter.Length) return longer.Length > i && longer[i] == longer[i - 1];
-            if (longer.Length != shorter.Length) return i > 0 && longer.Remove(i, 1) == shorter;
-            if (shorter.Substring(i + 1) == longer.Substring(i + 1))
+            if (longer.Length != shorter.Length)
+                return i > 0 && String.CompareOrdinal(longer, i + 1, shorter, i, shorter.Length - i) == 0;
+            int remaining = shorter.Length - i - 1;
+            if (String.CompareOrdinal(shorter, i + 1, longer, i + 1, remaining) == 0)
                 return shorter[i] != '/' && longer[i] != '/';
-            return i + 1 < shorter.Length && shorter[i] == longer[i + 1] &&
-                shorter[i + 1] == longer[i] && shorter.Substring(i + 2) == longer.Substring(i + 2);
+            return remaining > 0 && shorter[i] == longer[i + 1] && shorter[i + 1] == longer[i] &&
+                String.CompareOrdinal(shorter, i + 2, longer, i + 2, remaining - 1) == 0;
         }
     }
 }

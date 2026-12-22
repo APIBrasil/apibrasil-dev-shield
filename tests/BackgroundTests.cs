@@ -16,6 +16,7 @@ namespace DevShield
 
         public static void Run()
         {
+            DailyListsRefreshTheMonitor();
             ReopenSavedLists();
             PublicListsDoNotUseTheUrlhausKey();
             var root = Path.Combine(Path.GetTempPath(), "shield-background-" + Guid.NewGuid().ToString("N"));
@@ -60,6 +61,41 @@ namespace DevShield
             {
                 SynchronizationContext.SetSynchronizationContext(previous);
                 Directory.Delete(root, true);
+            }
+        }
+
+        // O primeiro lote precisa reavaliar o projeto na bandeja sem reler a pasta a cada resposta.
+        private static void DailyListsRefreshTheMonitor()
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "shield-daily-" + Guid.NewGuid().ToString("N")));
+            var previous = SynchronizationContext.Current;
+            try
+            {
+                var folder = root.CreateSubdirectory("app").FullName;
+                var store = new SettingsStore(root.CreateSubdirectory("data").FullName);
+                store.Save(new Settings { Folder = folder });
+                File.WriteAllText(Path.Combine(folder, "package.json"), "{\"homepage\":\"" + Address + "\"}");
+                var server = new PendingExport { Reply = Address };
+                using (var http = new HttpClient(server))
+                using (var feed = new FeedUpdater(store, http))
+                using (var app = new ShieldContext(store, false, null, feed))
+                {
+                    app.Start(true, null);
+                    Await(() => !app.Busy, "Concluir a leitura local sem aguardar as listas");
+                    Check.True(feed.Busy && !app.View.Visible, "Iniciar as listas públicas em segundo plano na bandeja");
+                    server.Release.Set();
+                    Await(() => !feed.Busy && !app.Busy && app.View.Rows.Items.Count == 1,
+                        "Aplicar as novas listas sem alteração no projeto");
+                    Check.True(!File.Exists(store.ListPath) && File.Exists(store.PathFor(FeedSource.Phishunt)),
+                        "Deixar o URLhaus desligado sem chave salva");
+                    Check.Equal(1, app.View.Journal.Read().Count(e => e.Detail.Contains("Conferindo as listas locais")),
+                        "Agrupar a reavaliação das listas baixadas");
+                }
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+                root.Delete(true);
             }
         }
 

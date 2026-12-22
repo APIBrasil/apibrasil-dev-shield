@@ -11,6 +11,12 @@ namespace DevShield
         {
             try
             {
+                if (args.Length == 2 && args[0] == "--verify-update")
+                {
+                    UpdateTests.VerifyRelease(args[1]);
+                    Console.WriteLine("Assinatura da atualização, versão do EXE e hashes do EXE e do MSI conferidos.");
+                    return 0;
+                }
                 if (Array.IndexOf(args, "--tray-smoke") >= 0)
                 {
                     DesktopTests.CheckTray();

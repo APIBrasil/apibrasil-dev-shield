@@ -14,6 +14,12 @@ namespace DevShield
             IgnorePlaceholders();
             DetectServiceFormats();
             CheckGenericLiterals();
+            KeepDistinctCredentialTypes();
+            DetectQuotedAuthorizationHeaders();
+            IgnoreEnvironmentReferencesAndExamples();
+            DistinguishProviderReferencesFromLiterals();
+            SkipRepeatedCodeReferences();
+            SkipRepeatedLiterals();
             CheckJwtInSourceAndWorkflow();
         }
 
@@ -95,6 +101,95 @@ namespace DevShield
                     "token = 'access_token'\nclient_secret = '" + Fragment + "'" })
                 Check.Equal(1, FileAnalyzer.Analyze("settings.yml", line).Findings.Count,
                     "Manter o alerta quando há um literal forte em campo sensível");
+        }
+
+        private static void KeepDistinctCredentialTypes()
+        {
+            string password = "password = '" + Fragment + "'\n";
+            string api = "APIBRASIL_TOKEN = '" + Fragment + "'\n";
+            string aws = "AWS_SECRET_ACCESS_KEY = '" + Fragment + Fragment + "f9jd'\n";
+            foreach (string text in new[] { password + password + api + aws, aws + aws + password + api,
+                    api + api + aws + password })
+            {
+                var report = FileAnalyzer.Analyze("client.ts", text);
+                Check.Equal(3, report.Findings.Count, "Manter um alerta por tipo, em qualquer ordem");
+                Check.True(report.Findings.Any(f => f.Title.Contains("APIBrasil")) &&
+                    report.Findings.Any(f => f.Title.Contains("AWS")) &&
+                    report.Findings.Select(f => f.Title).Distinct().Count() == 3,
+                    "Uma senha não oculta a chave AWS nem o token da APIBrasil");
+                Check.True(report.Findings.All(f => f.Area == Protection.Credentials &&
+                    !(f.Title + f.Detail + f.Package).Contains(Fragment)) && report.Warning == "",
+                    "Nenhum dos alertas mistos deve conter o valor detectado");
+            }
+        }
+
+        private static void DetectQuotedAuthorizationHeaders()
+        {
+            foreach (string quote in new[] { "'", "\"", "`" })
+            {
+                string header = quote + "Authorization: Bearer " + Fragment + quote;
+                var report = FileAnalyzer.Analyze("request.sh", "curl -H " + header);
+                Check.Equal(1, report.Findings.Count, "Detectar Bearer dentro de aspas externas");
+            }
+            Check.Equal(0, FileAnalyzer.Analyze("request.sh", "curl -H 'Authorization: Bearer ${ACCESS_TOKEN}'")
+                .Findings.Count, "Referência em cabeçalho não expõe uma credencial");
+        }
+
+        private static void IgnoreEnvironmentReferencesAndExamples()
+        {
+            foreach (string value in new[] { "%TEAM_TOKEN_V2%", "%ACCESS_TOKEN_1234%", "%TEAM-API-TOKEN-V2%", "<YOUR-PASSWORD-123>",
+                    "<SUA_SENHA_2026>" })
+                Check.Equal(0, FileAnalyzer.Analyze("settings.ini", "password = \"" + value + "\"").Findings.Count,
+                    "Ignorar variáveis de ambiente e exemplos delimitados");
+            foreach (string value in new[] { "x%TEAM_TOKEN_V2%!", "<" + Fragment + ">", "%" + Fragment + "%!" })
+                Check.Equal(1, FileAnalyzer.Analyze("settings.ini", "password = \"" + value + "\"").Findings.Count,
+                    "Não descartar senhas só por conterem sinais de porcentagem ou de comparação");
+        }
+
+        private static void DistinguishProviderReferencesFromLiterals()
+        {
+            foreach (string line in new[] { "APIBRASIL_TOKEN = userTokenV2ForTeam3;",
+                    "AWS_SECRET_ACCESS_KEY = myAwsV2SecretForTeam3  ;", "deviceToken = userTokenV2ForTeam3;",
+                    "const APIBRASIL_TOKEN = userTokenV2ForTeam3", "export const AWS_SECRET_ACCESS_KEY=myAwsV2SecretForTeam3",
+                    "let deviceToken = userTokenV2ForTeam3", "var apiBrasilToken = userTokenV2ForTeam3" })
+                Check.Equal(0, FileAnalyzer.Analyze("client.js", line).Findings.Count,
+                    "Não tratar identificadores em declarações ou atribuições como chaves de serviços");
+
+            foreach (string name in new[] { "APIBRASIL_TOKEN", "AWS_SECRET_ACCESS_KEY" })
+            {
+                foreach (string literal in new[] { name + "=" + Fragment, "const " + name + " = '" + Fragment + "';",
+                        name + " = '" + Fragment + "';", name + " = " + Fragment + "!;" })
+                    Check.Equal(1, FileAnalyzer.Analyze("client.js", literal).Findings.Count,
+                        "Preservar valores literais e linhas isoladas de configuração");
+                Check.Equal(1, FileAnalyzer.Analyze("settings.ini", name + "=" + Fragment + ";").Findings.Count,
+                    "Uma atribuição terminada em ponto e vírgula pode ser um valor de configuração");
+            }
+        }
+
+        private static void SkipRepeatedCodeReferences()
+        {
+            const string reference = "token = userTokenV2ForTeam3;\n";
+            string code = String.Concat(Enumerable.Repeat(reference, 1000)) + "token = '" + Fragment + "';";
+            FileAnalyzer.Analyze("client.ts", code);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            var report = FileAnalyzer.Analyze("client.ts", code);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check.Equal(1, report.Findings.Count, "Analisar o literal após referências em código");
+            Check.True(bytes < 65536, "Evitar capturas para cada referência de código. Bytes " + bytes);
+        }
+
+        private static void SkipRepeatedLiterals()
+        {
+            foreach (string name in new[] { "token", "APIBRASIL_TOKEN", "AWS_SECRET_ACCESS_KEY" })
+            {
+                string code = String.Concat(Enumerable.Repeat(name + " = '" + Fragment + "';\n", 1000));
+                FileAnalyzer.Analyze("client.ts", code);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                var report = FileAnalyzer.Analyze("client.ts", code);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check.Equal(1, report.Findings.Count, "Repetições do mesmo tipo geram um alerta");
+                Check.True(bytes < 65536, "Não alocar capturas de alertas já emitidos. Bytes " + bytes);
+            }
         }
 
         private static void CheckJwtInSourceAndWorkflow()

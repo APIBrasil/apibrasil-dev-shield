@@ -13,7 +13,11 @@ namespace DevShield
             {
                 var store = new SettingsStore(directory);
                 var settings = store.Load();
-                Check.True(!settings.Osv && String.IsNullOrEmpty(settings.Key), "Sem rede ao iniciar");
+                Check.True(settings.AutoUpdateLists && !settings.Osv && String.IsNullOrEmpty(settings.Key),
+                    "Começar com listas públicas e sem consultas de pacotes ou chave");
+                File.WriteAllText(Path.Combine(directory, "settings.json"), "{}");
+                Check.True(store.Load().AutoUpdateLists, "Ativar listas diárias em perfis antigos");
+                settings.AutoUpdateLists = false;
                 settings.Folder = directory;
                 settings.Key = "TEST_ONLY_DEVSHIELD";
                 settings.Osv = true;
@@ -22,6 +26,7 @@ namespace DevShield
                     "Chave não pode aparecer em texto claro");
                 Check.Equal(settings.Key, store.Load().Key, "Proteção por usuário do Windows");
                 Check.True(store.Load().Osv, "Preferência do OSV persistida");
+                Check.True(!store.Load().AutoUpdateLists, "Lembrar quando o usuário desliga a renovação");
                 DropsObsoletePreferences(store, settings.Key);
                 var sample = Path.Combine(directory, "urls.txt");
                 File.WriteAllText(sample, "https://unit.invalid/download");
@@ -34,7 +39,8 @@ namespace DevShield
                 Check.True(FeedList.Load(store.ListPath).Count == 1, "Falha mantém a última lista");
                 Check.True(store.ReserveDownload() && !store.ReserveDownload(), "Intervalo de cinco minutos");
                 File.WriteAllText(Path.Combine(directory, "settings.json"), "{");
-                Check.True(!store.Load().Osv && store.ReadError, "Erro de configuração desliga consultas");
+                Check.True(!store.Load().Osv && !store.Load().AutoUpdateLists && store.ReadError,
+                    "Erro de configuração desliga consultas e downloads");
             }
             finally { Directory.Delete(directory, true); }
         }

@@ -14,13 +14,14 @@ namespace DevShield
         public readonly string Ecosystem;
         public readonly string Name;
         public readonly string Version;
-        public string Key { get { return Ecosystem + "/" + Name + "@" + Version; } }
+        public readonly string Key;
 
         public Package(string ecosystem, string name, string version)
         {
             Ecosystem = ecosystem;
             Name = name;
             Version = version;
+            Key = ecosystem + "/" + name + "@" + version;
         }
     }
 

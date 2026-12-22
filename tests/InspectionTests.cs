@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace DevShield
@@ -63,9 +64,77 @@ namespace DevShield
                 File.Delete(Path.Combine(root.FullName, "requirements.txt"));
                 Check.Equal(0, retry.Run(null, CancellationToken.None).Result.Alerts.Count, "Remover alerta de pacote ausente");
                 VerifyResolvedLinks(root.FullName);
+                RevalidateLists(root.CreateSubdirectory("lists").FullName);
+                ReuseUnchangedList(root.CreateSubdirectory("large-list").FullName);
+                RejectLinkedList(root.CreateSubdirectory("links").FullName);
             }
             finally { root.Delete(true); }
         }
+
+        // A importação pode preservar o horário e o tamanho da lista anterior.
+        private static void RevalidateLists(string folder)
+        {
+            var store = new SettingsStore(folder);
+            var scan = new Inspection(new Settings { Folder = folder }, store, null);
+            File.WriteAllText(Path.Combine(folder, "package.json"), @"{""homepage"":""https://unit.invalid/new""}");
+            File.WriteAllText(store.ListPath, "https://unit.invalid/old");
+            DateTime time = File.GetLastWriteTimeUtc(store.ListPath);
+            Check.Equal(0, scan.Run(null, CancellationToken.None).Result.ExitCode, "A lista anterior não contém a URL");
+            File.WriteAllText(store.ListPath, "https://unit.invalid/new");
+            File.SetLastWriteTimeUtc(store.ListPath, time);
+            var changed = scan.Run(null, CancellationToken.None).Result;
+            Check.True(changed.ExitCode == 1 && changed.Alerts[0].Issue.Title.Contains("URLhaus"),
+                "Uma lista substituída sem mudar a data deve bloquear a instalação");
+            File.WriteAllText(store.ListPath, new string('x', "https://unit.invalid/new".Length));
+            File.SetLastWriteTimeUtc(store.ListPath, time);
+            var broken = scan.Run(null, CancellationToken.None).Result;
+            Check.True(broken.SourceFailed && broken.Alerts.Count == 0 && broken.ExitCode == 2,
+                "Uma lista inválida não pode manter o resultado anterior");
+        }
+
+        // Uma renovação pode publicar os mesmos endereços com data nova.
+        private static void ReuseUnchangedList(string folder)
+        {
+            var store = new SettingsStore(folder);
+            var feeds = new LocalFeeds(store, (kind, detail) => { });
+            using (var writer = File.CreateText(store.ListPath))
+                for (int i = 0; i < 2500; i++) writer.WriteLine("https://unit.invalid/" + i);
+            feeds.Refresh(true, CancellationToken.None);
+            File.SetLastWriteTimeUtc(store.ListPath, DateTime.UtcNow.AddDays(-3));
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            string status = feeds.Refresh(true, CancellationToken.None);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check.True(status.Contains("desatualizada") && feeds.Match("https://unit.invalid/2499") == FeedSource.URLhaus,
+                "Manter os endereços e atualizar a idade da lista");
+            Check.True(bytes < 256 * 1024, "Evitar reconstruir uma lista sem alterações. Bytes alocados " + bytes);
+            feeds.Invalidate();
+            start = GC.GetAllocatedBytesForCurrentThread();
+            feeds.Refresh(false, CancellationToken.None);
+            bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check.True(bytes < 256 * 1024, "Revalidar as outras listas sem refazer os índices. Bytes alocados " + bytes);
+        }
+
+        private static void RejectLinkedList(string folder)
+        {
+            var store = new SettingsStore(folder);
+            var feeds = new LocalFeeds(store, (kind, detail) => { });
+            const string url = "https://unit.invalid/list";
+            File.WriteAllText(store.ListPath, url);
+            feeds.Refresh(true, CancellationToken.None);
+            Check.Equal(FeedSource.URLhaus, feeds.Match(url), "Carregar a lista antes do vínculo");
+            if (!CreateHardLinkW(Path.Combine(folder, "copy.txt"), store.ListPath, IntPtr.Zero))
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (error == 1 || error == 5 || error == 50 || error == 1314) return;
+                throw new IOException("Erro ao criar hardlink de teste " + error);
+            }
+            feeds.Refresh(false, CancellationToken.None);
+            Check.True(feeds.Failed && feeds.Match(url) == FeedSource.None,
+                "Recusar uma lista com hardlink mesmo na verificação incremental");
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern bool CreateHardLinkW(string link, string existing, IntPtr security);
 
         private static void VerifyResolvedLinks(string folder)
         {

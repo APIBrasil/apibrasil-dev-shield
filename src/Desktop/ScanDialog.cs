@@ -36,6 +36,7 @@ namespace DevShield
         internal readonly CheckBox Quarantine, Pdf, Osv;
         internal readonly Button StartScan;
         internal ManualScanResult Result { get; private set; }
+        internal bool Scanning { get { return pending != null; } }
         internal event Action<ManualScanResult> BackgroundCompleted;
 
         internal ScanDialog(Settings original, SettingsStore store, Func<Settings, ManualScan> createScan)

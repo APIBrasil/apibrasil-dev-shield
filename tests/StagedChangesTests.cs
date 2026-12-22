@@ -12,6 +12,7 @@ namespace DevShield
         public static void Run()
         {
             InspectsOnlyAddedLines();
+            DistinguishesBearerLiteralsFromReferences();
             HandlesEnvironmentPathsWithoutReadingThem();
             RejectsIncompleteOrUnsupportedDiffs();
         }
@@ -43,6 +44,17 @@ namespace DevShield
                 "Segredo adicionado sem quebra de linha final");
             Check.Equal(1, CheckDiff(Header + "@@ -2 +2 @@ função\n-a\n+b\n@@ -5,0 +6 @@\n+++ " + Sensitive + "\n"),
                 "Conteúdo começando com dois sinais de adição não é cabeçalho");
+        }
+
+        private static void DistinguishesBearerLiteralsFromReferences()
+        {
+            string diff = Header + "@@ -0,0 +1 @@\n+";
+            Check.Equal(1, CheckDiff(diff + "curl -H \"Authorization: Bearer " + "N4wK7qTf92mX5Ra8Ys\"\n"),
+                "Bloquear o cabeçalho entre aspas com credencial literal");
+            Check.Equal(0, CheckDiff(diff + "curl -H \"Authorization: Bearer %ACCESS_TOKEN_1234%\"\n"),
+                "Permitir o cabeçalho que só referencia uma variável de ambiente");
+            Check.Equal(0, CheckDiff(diff + "curl -H \"Authorization: Bearer %TEAM-API-TOKEN-V2%\"\n"),
+                "Permitir variáveis de ambiente que usam hífen");
         }
 
         private static void HandlesEnvironmentPathsWithoutReadingThem()

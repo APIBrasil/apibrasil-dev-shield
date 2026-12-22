@@ -44,9 +44,15 @@ namespace DevShield
             using (var view = new Preferences(feed, new Settings { Key = "example" }, true))
             {
                 var toggles = Children(view).OfType<CheckBox>().ToArray();
-                Check.True(view.ActiveControl == toggles.Single(c => c.Checked),
+                Check.True(view.ActiveControl == toggles.Single(c => c.Checked && c.Text.Contains("bandeja")),
                     "A opção de iniciar na bandeja é a primeira ação fora do pacote");
                 CheckMark(toggles.First(c => c.Checked));
+                var daily = toggles.Single(c => c.Text.Contains("24 horas"));
+                Check.True(daily.Checked && view.AutoUpdateLists && daily.AccessibleDescription.Contains("URLhaus"),
+                    "Mostrar a renovação padrão e explicar a exceção da chave");
+                daily.Checked = false;
+                Check.True(!view.AutoUpdateLists, "Permitir desligar a renovação nos ajustes");
+                daily.Checked = true;
                 CheckMark(Children(view).OfType<RadioButton>().Single(c => c.Checked));
                 Check.True(toggles.Any(c => c.Text.Contains("OSV") &&
                     (c.AccessibleDescription ?? "").Contains("pacotes privados")),

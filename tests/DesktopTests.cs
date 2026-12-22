@@ -12,8 +12,10 @@ namespace DevShield
         {
             Application.EnableVisualStyles();
             var path = Path.Combine(Path.GetTempPath(), "shield-tray-" + Guid.NewGuid().ToString("N"));
+            var store = new SettingsStore(path);
+            store.Save(new Settings { AutoUpdateLists = false });
             using (var eventHandle = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset))
-            using (var app = new ShieldContext(new SettingsStore(path), true))
+            using (var app = new ShieldContext(store, true))
             using (var timer = new Timer { Interval = 100 })
             {
                 app.View.ShowInTaskbar = false;
@@ -31,7 +33,9 @@ namespace DevShield
                 Application.Run(app);
                 Check.True(ticks < 40, "Reabrir ao acionar a instância");
             }
-            Check.True(!Directory.Exists(path), "Primeira abertura não grava preferências");
+            Check.True(!store.Load().AutoUpdateLists && Directory.GetFiles(path).Length == 1,
+                "Reabrir pela bandeja respeita o modo sem downloads");
+            Directory.Delete(path, true);
         }
 
         public static void Run()

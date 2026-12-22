@@ -23,6 +23,7 @@ namespace DevShield
         private ScanDialog scanDialog;
         private bool scanNotice;
         private bool refreshList;
+        private bool started;
         private Settings settings;
         private FolderChanges changes;
         private FolderChanges extensionChanges;
@@ -51,7 +52,7 @@ namespace DevShield
             history = new HistoryRecorder(store.History, settings.Folder);
             View.Journal.Recorded += history.Add;
             View.HistoryStore = store.History;
-            updater = feed ?? new FeedUpdater(store);
+            updater = feed ?? new FeedUpdater(store, http ?? SourceHttp.Client);
             updater.Changed += TransferChanged;
             // O Windows precisa criar a janela antes de receber o primeiro resultado em segundo plano.
             var handle = View.Handle;
@@ -60,6 +61,7 @@ namespace DevShield
             View.Rescan.Click += (s,e) => { if (!Busy && !Paused) Scan(null); };
             View.Scan.Click += (s,e) => OpenScan();
             View.Options.Click += (s,e) => ChangeOptions();
+            View.UpdateApp.Click += (s,e) => UpdateApplication();
             View.AreaAction.Click += (s,e) => RunAreaAction();
             View.Repair.Click += (s,e) => RepairSelected();
             View.FormClosing += OnClosing;
@@ -97,6 +99,8 @@ namespace DevShield
             if (!hidden || String.IsNullOrEmpty(settings.Folder)) Open();
             if (store.ReadError)
                 View.Notice("Não foi possível ler as preferências. As consultas externas estão desligadas.");
+            started = true;
+            updater.CheckForUpdates(settings);
         }
 
         private void Open()
@@ -123,6 +127,7 @@ namespace DevShield
 
         private void OpenScan()
         {
+            if (installing) return;
             scanNotice = false;
             if (scanDialog == null)
             {
@@ -248,6 +253,7 @@ namespace DevShield
         {
             if (signal != null && signal.WaitOne(0)) Open();
             if (closed) return;
+            if (started) updater.CheckForUpdates(settings);
             if (View.Visible && View.LogsOpen && View.WindowState != FormWindowState.Minimized)
                 View.Logs.RefreshEntries();
             if (Busy && inspection != null && View.Visible && View.WindowState != FormWindowState.Minimized)
@@ -317,10 +323,10 @@ namespace DevShield
 
         private void TransferChanged(string status, bool updated)
         {
-            if (closed) return;
-            bool failed = !updater.Busy && !updated;
-            View.SetTransfer(status, failed);
-            View.Journal.Write(failed ? "Atenção" : updater.Source.Label(), "", status);
+            if (closed || status.Length == 0) return;
+            View.SetTransfer(status, updater.Failed);
+            string kind = updater.Source == FeedSource.None ? "Listas" : updater.Source.Label();
+            View.Journal.Write(updater.Failed ? "Atenção" : kind, "", status);
             if (!updated) return;
             refreshList = true;
             if (Paused || inspection == null) ShowSourceState();
@@ -344,6 +350,7 @@ namespace DevShield
             updated.Key = preferences.AuthKey;
             updated.Osv = preferences.Osv;
             updated.WatchExtensions = preferences.WatchExtensions;
+            updated.AutoUpdateLists = preferences.AutoUpdateLists;
             try { store.Save(updated); }
             catch (Exception)
             {
@@ -351,6 +358,8 @@ namespace DevShield
                 return false;
             }
             bool restart = updated.Osv != settings.Osv || updated.WatchExtensions != settings.WatchExtensions;
+            if (updated.AutoUpdateLists != settings.AutoUpdateLists || updated.Key != (settings.Key ?? ""))
+                updater.ResetSchedule();
             settings = updated;
             if (restart)
             {
@@ -392,6 +401,7 @@ namespace DevShield
             if (disposing && !closed)
             {
                 closed = true;
+                if (appUpdate != null) appUpdate.Cancel();
                 timer.Dispose();
                 if (preferences != null) preferences.Dispose();
                 if (scanDialog != null) scanDialog.Dispose();

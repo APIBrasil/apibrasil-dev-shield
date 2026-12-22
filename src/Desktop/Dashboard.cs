@@ -10,6 +10,7 @@ namespace DevShield
         private const AnchorStyles Wide = RightTop | AnchorStyles.Left;
         private const AnchorStyles AcrossBottom = AnchorStyles.Bottom | AnchorStyles.Right | AnchorStyles.Left;
         public readonly Button Choose, Pause, Rescan, Scan, Options, AreaAction, Repair;
+        internal readonly Button UpdateApp;
         public readonly AreaMenu Areas;
         private readonly Label heading, summary;
         public ScanResult Current { get { return current; } }
@@ -58,9 +59,9 @@ namespace DevShield
             Theme.FitToWorkingArea(this);
             var header = Theme.Place(this, new BrandBar("Dev Shield"), 0, 0, 1200, 68);
             header.Anchor = Wide;
-            alertTab = Theme.Place(header, new SectionButton("Painel", "\uE8A9"), 352, 0, 116, 68);
-            logTab = Theme.Place(header, new SectionButton("Logs ao vivo", "\uE9D9"), 476, 0, 148, 68);
-            historyTab = Theme.Place(header, new SectionButton("Histórico", "\uE81C"), 632, 0, 132, 68);
+            alertTab = Theme.Place(header, new SectionButton("Painel", "\uE8A9"), 328, 0, 94, 68);
+            logTab = Theme.Place(header, new SectionButton("Logs ao vivo", "\uE9D9"), 426, 0, 134, 68);
+            historyTab = Theme.Place(header, new SectionButton("Histórico", "\uE81C"), 564, 0, 119, 68);
             alertTab.Click += (s,e) => OpenAlerts();
             logTab.Click += (s,e) => OpenLogs();
             historyTab.Click += (s,e) => OpenHistory();
@@ -69,6 +70,12 @@ namespace DevShield
             tips.SetToolTip(historyTab, "Histórico de verificações (Ctrl+H)");
             Options = Theme.ButtonAt(header, "Fontes e ajustes", 1000, 14, 176, glyph: "\uE713");
             Options.Anchor = RightTop;
+            UpdateApp = Theme.ButtonAt(header, "Atualizar", 866, 14, 122, glyph: "\uE896");
+            UpdateApp.Anchor = RightTop;
+            UpdateApp.Visible = !WindowsPackage.Current.HasIdentity;
+            UpdateApp.AccessibleDescription = "Versão " + typeof(Program).Assembly.GetName().Version.ToString(3) +
+                ". Baixar a versão mais recente do GitHub, instalar e reabrir o Dev Shield.";
+            tips.SetToolTip(UpdateApp, UpdateApp.AccessibleDescription);
 
             var bar = Theme.Place(this, new Panel { BackColor = Theme.Paper }, 0, 68, 1200, 74);
             bar.Anchor = Wide;

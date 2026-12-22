@@ -9,7 +9,10 @@ namespace DevShield
 {
     internal sealed class Settings
     {
+        public Settings() { AutoUpdateLists = true; }
+
         public string Folder { get; set; }
+        public bool AutoUpdateLists { get; set; }
         public bool Osv { get; set; }
         public string PolicyPath { get; set; }
         public bool WatchExtensions { get; set; }
@@ -51,10 +54,19 @@ namespace DevShield
         public Settings Load()
         {
             ReadError = false;
-            if (!File.Exists(settingsPath)) return new Settings();
             try
             {
-                var value = new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(settingsPath));
+                string json;
+                try
+                {
+                    // Distinguir um perfil novo de um arquivo inacessível antes de abrir o diretório local.
+                    File.GetAttributes(settingsPath);
+                    using (var reader = new StreamReader(LocalSource.Open(settingsPath)))
+                        json = reader.ReadToEnd();
+                }
+                catch (FileNotFoundException) { return new Settings(); }
+                catch (DirectoryNotFoundException) { return new Settings(); }
+                var value = new JavaScriptSerializer().Deserialize<Settings>(json);
                 if (value == null) throw new InvalidDataException();
                 if (!String.IsNullOrEmpty(value.ProtectedKey))
                 {
@@ -68,7 +80,7 @@ namespace DevShield
             {
                 // Uma configuração inválida nunca deve autorizar consultas externas.
                 ReadError = true;
-                return new Settings();
+                return new Settings { AutoUpdateLists = false };
             }
         }
 
@@ -93,6 +105,7 @@ namespace DevShield
         {
             token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(directory);
+            if (!FolderIndex.IsLocal(directory)) throw new InvalidDataException();
             if (new FileInfo(path).Length > FeedList.ByteLimit(source))
                 throw new InvalidDataException("Lista acima do limite da fonte.");
             string temp = Path.Combine(directory, Path.GetRandomFileName());
@@ -102,20 +115,33 @@ namespace DevShield
                 if (validating != null) validating();
                 int count = FeedList.Load(temp, token, source).Count;
                 token.ThrowIfCancellationRequested();
-                Commit(temp, PathFor(source));
+                FeedRenewal.CommitImport(temp, PathFor(source));
                 return count;
             }
             finally { File.Delete(temp); }
         }
 
-        public bool ReserveDownload(FeedSource source = FeedSource.URLhaus)
+        public bool ReserveDownload(FeedSource source = FeedSource.URLhaus, DateTime? utcNow = null)
         {
             Directory.CreateDirectory(directory);
+            if (!FolderIndex.IsLocal(directory)) throw new InvalidDataException();
             var stamp = source == FeedSource.URLhaus ? Path.Combine(directory, "last-request") : PathFor(source) + ".last-request";
-            if (File.Exists(stamp) && File.GetLastWriteTimeUtc(stamp).AddMinutes(5) > DateTime.UtcNow)
-                return false;
-            File.WriteAllText(stamp, "");
-            return true;
+            var now = utcNow ?? DateTime.UtcNow;
+            if (File.Exists(stamp))
+            {
+                if ((File.GetAttributes(stamp) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+                var age = now - File.GetLastWriteTimeUtc(stamp);
+                if (age >= TimeSpan.Zero && age < TimeSpan.FromMinutes(5)) return false;
+            }
+            var temp = Path.Combine(directory, Path.GetRandomFileName());
+            try
+            {
+                File.Open(temp, FileMode.CreateNew, FileAccess.Write).Dispose();
+                File.SetLastWriteTimeUtc(temp, now);
+                Commit(temp, stamp);
+                return true;
+            }
+            finally { File.Delete(temp); }
         }
 
         public void Approve(string root, ScanResult scan)

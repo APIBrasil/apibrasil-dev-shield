@@ -16,7 +16,7 @@ Filtre os alertas por gravidade e clique em Mostrar no Explorador para localizar
 
 A análise local funciona sem conta e sem conexão. As consultas de vulnerabilidades começam desligadas. Se você as ativar, o OSV recebe o nome, a versão exata e o ecossistema dos pacotes, inclusive privados. Mantenha a opção desligada se esses dados forem confidenciais.
 
-Em Fontes e ajustes, importe ou baixe listas para comparar URLs e pacotes no seu computador. Só o download da lista do URLhaus exige uma chave.
+As listas públicas de ameaças são atualizadas a cada 24 horas enquanto o programa está aberto. Em Fontes e ajustes, você pode desligar a renovação ou importar listas para comparar URLs e pacotes no seu computador. O URLhaus participa da renovação se você salvar uma chave válida.
 
 Em Escanear, verifique uma pasta, uma unidade ou o PC completo e gere um relatório em PDF. A opção de quarentena automática vem marcada. Com o OSV ativo, o aplicativo pode mover pacotes npm instalados que o serviço identifica como malware.
 
@@ -84,7 +84,7 @@ A pedido do usuário, o aplicativo pode editar o .gitignore, atualizar declaraç
 O teste local dispensa login, internet e chaves. A chave do URLhaus só é necessária para baixar a lista dessa fonte.
 
 1. Em um perfil de teste do Windows, crie uma pasta local vazia e gravável. Dentro dela, crie um arquivo vazio chamado .env, sem extensão .txt, e um package.json contendo apenas {}. Não use credenciais reais.
-2. Abra o Dev Shield. Mantenha as consultas externas desligadas em Fontes e ajustes. Clique em Escolher pasta e selecione a pasta de teste.
+2. Abra o Dev Shield. Em Fontes e ajustes, mantenha a consulta ao OSV desligada, desmarque a renovação automática das listas e salve. Clique em Escolher pasta e selecione a pasta de teste.
 3. Aguarde a leitura. Em Git, selecione o alerta sobre o .env e clique em Mostrar no Explorador. O Windows deve selecionar o arquivo sem abri-lo.
 4. Clique em Reparar .gitignore. Confira a regra /.env no novo .gitignore. Após a releitura, o alerta deve desaparecer.
 5. Em Escanear, escolha Pasta e confirme o mesmo caminho. Desmarque a consulta ao OSV e a quarentena automática. Mantenha a geração de PDF marcada. Clique em Iniciar e confira se o botão Abrir PDF aparece ao final.
