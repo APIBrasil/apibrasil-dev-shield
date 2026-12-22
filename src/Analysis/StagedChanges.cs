@@ -20,6 +20,7 @@ namespace DevShield
         private int original;
         private int updated;
         private bool environment;
+        private bool configuration;
         private bool blocked;
 
         private StagedChanges() { }
@@ -75,6 +76,8 @@ namespace DevShield
             if (line.StartsWith("diff --git ", StringComparison.Ordinal))
             {
                 if (!Complete()) return false;
+                InspectAdditions();
+                configuration = false;
                 section = Section.File;
                 environment = EnvironmentPath.IsMatch(line);
                 return true;
@@ -91,7 +94,9 @@ namespace DevShield
             if (section == Section.Original)
             {
                 if (!line.StartsWith("+++ ", StringComparison.Ordinal)) return false;
-                blocked |= EnvironmentPath.IsMatch(line.Substring(4));
+                string destination = line.Substring(4);
+                blocked |= EnvironmentPath.IsMatch(destination);
+                configuration = CredentialSignals.AllowsBareValues(destination.TrimEnd('\t', '"'));
                 section = Section.Destination;
                 return true;
             }
@@ -153,7 +158,7 @@ namespace DevShield
         {
             if (blocked || additions.Length == 0) return;
             var scan = new FileScan();
-            CredentialSignals.Read(additions.ToString(), scan);
+            CredentialSignals.Read(additions.ToString(), scan, configuration);
             blocked = scan.Report.Findings.Count != 0;
             additions.Clear();
         }

@@ -109,7 +109,7 @@ namespace DevShield
             var reused = new List<string>();
             File.WriteAllText(Path.Combine(folder, "requirements.txt"), "privateapp==1.0");
             File.WriteAllText(Path.Combine(folder, "package.json"), "inválido");
-            File.WriteAllText(Path.Combine(folder, "secret.js"), "const token = 'abcdefghijklmnopqrstuvwxyz12345'");
+            File.WriteAllText(Path.Combine(folder, "secret.js"), "const data = '" + JwtSignalsTests.Sample() + "'");
             Reopen(folder, store, reused);
             var result = Reopen(folder, store, reused);
             Check.True(reused.SequenceEqual(new[] {"requirements.txt"}) && result.Incomplete == 1 && result.Alerts.Count == 1,

@@ -163,7 +163,7 @@ namespace DevShield
             if (text.Length <= MaxCharacters)
             {
                 scan.Report.CredentialsChecked = true;
-                CredentialSignals.Read(text, scan);
+                CredentialSignals.Read(text, scan, CredentialSignals.AllowsBareValues(name));
             }
             switch (area)
             {

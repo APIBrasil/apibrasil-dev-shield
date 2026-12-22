@@ -55,7 +55,7 @@ Descubra qual dependência tem uma CVE, qual workflow pede permissões demais ou
 3. **Filtre a lista.** Clique em **Críticos**, **Altos** ou **Revisar** na legenda. Use **CVEs** para restringir os resultados a vulnerabilidades identificadas. Clique de novo para desfazer o filtro.
 4. **Localize o arquivo.** Selecione a linha e clique em **Mostrar no Explorador**. O menu de clique direito e <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> fazem o mesmo. O Explorador abre a pasta com o arquivo selecionado, sem executá-lo. A ação aceita caminhos de até 259 caracteres.
 
-Fechar a janela mantém o monitor na bandeja. Antes de atualizar, escolha **Sair** no menu do ícone. A compilação local não tem assinatura de editor.
+Fechar a janela mantém o monitor na bandeja. Antes de atualizar, escolha **Sair** no menu do ícone. O EXE da release usa um certificado autoassinado. O Windows pode mostrar um aviso de editor desconhecido. [Veja como conferir a assinatura](docs/guia/README.md#conferir-a-assinatura).
 
 ## Escanear uma pasta, um disco ou o PC completo
 
@@ -79,7 +79,7 @@ Use **Abrir PDF** no resultado ou **Escanear → Quarentena** para restaurar um 
 | **Dependências** | Versões em manifestos e arquivos de lock de Node.js, Python, PHP, .NET, Go e Rust. Pacotes maliciosos nas listas locais ou no OSV e CVEs com a consulta ativada. |
 | **Nomes parecidos** | Grafia próxima à de um pacote popular. |
 | **Scripts externos** | Arquivos locais acionados na instalação de pacotes npm ou Composer. |
-| **Credenciais** | Indícios de chaves, senhas e tokens. Os valores ficam ocultos nos alertas. |
+| **Credenciais** | JWTs, chaves privadas e tokens reconhecidos pelo formato. Em campos sensíveis, também procura valores que parecem chaves aleatórias ou senhas fortes. Os alertas ocultam os valores. |
 | **Agentes de IA e MCP** | Instruções de projeto, regras de editores, tarefas automáticas e servidores MCP. |
 | **Git e GitHub Actions** | Regras do `.gitignore`, hooks, cópia de arquivos sensíveis, exposição de segredos e permissões de workflows. |
 | **Extensões do VS Code** | Recomendações e manifestos de extensões. A leitura das extensões instaladas é opcional. |

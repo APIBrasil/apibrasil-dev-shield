@@ -1,6 +1,10 @@
 ﻿#requires -Version 5.1
-[CmdletBinding()]
-param([switch]$SkipMsi, [string[]]$ReleaseTags = @())
+[CmdletBinding(DefaultParameterSetName = 'Local')]
+param(
+    [Parameter(ParameterSetName = 'Local')][switch]$SkipMsi,
+    [Parameter(ParameterSetName = 'Release')][switch]$PrepareRelease,
+    [string[]]$ReleaseTags = @()
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -37,13 +41,8 @@ try {
         '/out:obj\Tests.exe','/recurse:src\*.cs','/recurse:tests\*.cs','obj\Version.cs'))
     Invoke-ShieldTool '.\obj\Tests.exe' @()
     Invoke-ShieldTool $compiler ($shared + @('/target:winexe','/out:dist\DevShield.exe','/recurse:src\*.cs','obj\Version.cs'))
-    if (!$SkipMsi) {
-        & .\packaging\Build-Msi.ps1
-        & .\tests\InstallerTests.ps1 -ExpectedVersion $version
-        $portable = "dist\APIBrasil-Dev-Shield-$version-portable.zip"
-        Compress-Archive -LiteralPath 'dist\DevShield.exe','LICENSE','docs\guia\README.md' -DestinationPath $portable -Force
-        & .\tests\PortableTests.ps1 -ExpectedVersion $version
-        Set-Content -LiteralPath 'VERSION' -Encoding Ascii -Value $version.ToString()
+    if (!$SkipMsi -and !$PrepareRelease) {
+        & .\packaging\Build-Distribution.ps1
     }
 } finally {
     Pop-Location

@@ -101,7 +101,7 @@ namespace DevShield
                         break;
                     }
                     // Uma chave literal continua exposta mesmo em um comentário.
-                    CredentialSignals.Read(raw, credentials);
+                    CredentialSignals.Read(raw, credentials, true);
                     foreach (var found in credentials.Report.Findings)
                         Add(number, found.Title, found.Detail, found.Level, Protection.Credentials);
                     if (credentials.Report.Findings.Count != 0) credentials = new FileScan();

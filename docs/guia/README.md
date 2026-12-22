@@ -10,11 +10,23 @@ O Dev Shield monitora os projetos de uma pasta local no Windows. A **Visão gera
 4. Selecione um alerta e clique em **Mostrar no Explorador** para abrir a pasta com o arquivo selecionado. Você também pode usar o botão direito na linha ou pressionar **Ctrl+Shift+E** na lista.
 5. Feche a janela para manter o monitor na bandeja. Use o menu do ícone para reabrir, pausar, retomar ou sair. Em **Fontes e ajustes**, você pode ativar a inicialização com o Windows.
 
-O instalador é por usuário. A versão local não tem assinatura de editor. Confira a origem e o hash do arquivo antes de executá-lo.
+O instalador é por usuário. Confira a origem e o hash do arquivo antes de executá-lo.
 
 Para atualizar uma versão anterior, escolha **Sair** no ícone da bandeja e abra o novo MSI na mesma conta do Windows. O instalador foi configurado para substituir a versão anterior e manter a pasta de dados.
 
 Para restaurar arquivos isolados antes da versão 0.4.0, use a versão que fez o isolamento, com a mesma conta do Windows. A quarentena de pacotes da varredura manual usa um registro separado.
+
+### Conferir a assinatura
+
+O `DevShield.exe` publicado no GitHub usa uma assinatura Authenticode com certificado autoassinado. O instalador MSI e o ZIP contêm esse mesmo executável. O arquivo MSI em si e as compilações locais comuns ficam sem assinatura.
+
+O Windows pode indicar que o editor é desconhecido. Na pasta do executável, consulte a impressão digital SHA-256 do certificado no PowerShell 7.
+
+```powershell
+(Get-AuthenticodeSignature -LiteralPath .\DevShield.exe).SignerCertificate.GetCertHashString('SHA256')
+```
+
+Compare com a impressão digital da release no repositório oficial, `42DD3DAFF4F45D58D6692E5B38D952AA7B46CE1469F1D2200248DCAECA92ABCC`. Se houver divergência ou aviso de arquivo alterado, interrompa a execução. Não é preciso instalar o certificado como raiz confiável.
 
 ## Varredura manual
 
@@ -110,7 +122,7 @@ O Dev Shield constrói o endereço no registro público. Ao abrir a página, seu
 | Dependências | Versões, CVEs, URLs, scripts de instalação e plugins. O Node.js inclui `package.json` em `node_modules`, os locks do npm, Yarn, pnpm e Bun textual. O Python inclui requisitos, metadados instalados, `.pth`, `.start`, Poetry e uv. Há suporte a Composer, NuGet, Go e Cargo. |
 | Nomes parecidos | Possíveis erros de grafia em relação a uma lista pequena de pacotes populares. Uma semelhança não comprova abuso. |
 | Scripts externos | Referências literais em comandos npm e Composer, como `node ./setup.js`. Examina JS, PHP, Python, PowerShell, shell e arquivos de lote dentro do pacote. Não interpreta comandos construídos dinamicamente nem segue a cadeia de imports. |
-| Credenciais | Indícios de senhas, chaves privadas e tokens da APIBrasil, AWS, GitHub e OpenAI em código e configurações selecionados. Os alertas omitem os valores. O monitor não abre arquivos cujo nome começa com `.env`. |
+| Credenciais | Em código e configurações selecionados, procura JWTs, chaves privadas e formatos de credenciais de serviços. Os alertas omitem os valores. O monitor não abre arquivos cujo nome começa com `.env`. |
 | Agentes de IA e MCP | Instruções em `AGENTS.md`, `CLAUDE.md`, skills, regras do Cursor, tarefas automáticas, hooks e configurações de servidores MCP. |
 | Git | Workflows do GitHub Actions, regras do `.gitignore` para `.env`, hooks e configurações locais. A referência aprovada também permite conferir mudanças em `.git/config`. |
 | Extensões VS Code | Recomendações, ativação na inicialização e scripts suspeitos nos manifestos. A leitura adicional de `%USERPROFILE%\.vscode\extensions` fica desligada até ser solicitada em **Fontes e ajustes**. Não examina todo o código das extensões. |
@@ -119,6 +131,12 @@ O Dev Shield constrói o endereço no registro público. Ao abrir a página, seu
 O monitor examina o conteúdo sem executar o projeto ou navegar até as URLs encontradas. As verificações são parciais e podem gerar falsos positivos. Os leitores de dependências reconhecem formatos específicos e não substituem a resolução do gerenciador. Os avisos de download com execução, decodificação com execução dinâmica ou possível envio de credenciais exigem revisão.
 
 **Crítico** inclui URLs do URLhaus, registros de malware do OSV e da Datadog, CVEs do catálogo CISA KEV e vulnerabilidades de gravidade crítica ou com CVSS a partir de 9,0. **Alto** inclui combinações suspeitas e vulnerabilidades de gravidade alta ou com CVSS a partir de 7,0. **Revisar** inclui os demais avisos de vulnerabilidade, Phishunt, TweetFeed, Phishing.Database e código de inicialização que merece conferência. Um registro de URL pode ser histórico.
+
+### Como o detector identifica uma credencial
+
+O detector reconhece JWTs compactos de três partes e padrões de AWS, GitHub, GitLab, Google, OpenAI, Anthropic, Stripe, Slack, npm, PyPI, Supabase, SendGrid e Hugging Face, inclusive fora de campos sensíveis. A análise é local. Ela não verifica a assinatura do JWT nem consulta o serviço para saber se a chave está ativa.
+
+Em campos como `token`, `password`, `client_secret` e `APIBRASIL_TOKEN`, o detector também avalia a variedade de caracteres e a distribuição de letras, números e símbolos do valor. Referências como `process.env.API_TOKEN` e rótulos como `'refresh_token'` são ignorados. Senhas simples e formatos desconhecidos podem passar despercebidos. Se confirmar uma exposição, revogue a credencial e substitua o valor no projeto.
 
 ## Fontes e privacidade
 

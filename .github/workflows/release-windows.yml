@@ -21,12 +21,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Compilar, testar e validar os pacotes
+      - name: Compilar e testar
         shell: pwsh
         run: |
           $tags = @(git tag --list 'v*')
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao consultar as tags de versão.' }
-          .\build.ps1 -ReleaseTags $tags
+          .\build.ps1 -PrepareRelease -ReleaseTags $tags
+
+      - name: Assinar o executável do Windows
+        shell: pwsh
+        env:
+          DEVSHIELD_SIGNING_PFX: ${{ secrets.DEVSHIELD_SIGNING_PFX }}
+          DEVSHIELD_SIGNING_PASSWORD: ${{ secrets.DEVSHIELD_SIGNING_PASSWORD }}
+        run: .\packaging\Sign-Executable.ps1
+
+      - name: Conferir a assinatura e validar o MSI e o ZIP
+        shell: pwsh
+        run: |
+          .\tests\SignatureTests.ps1
+          .\packaging\Build-Distribution.ps1
 
       - name: Publicar os três downloads no GitHub Releases
         shell: pwsh

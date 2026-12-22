@@ -9,6 +9,7 @@ namespace DevShield
     {
         private const string Workflow = ".github/workflows/build.yml";
         private const string Target = "https://fixture.invalid/test?key=oculto";
+        private const string KeyLine = "  API_KEY: '" + "oculto7mH3yQ9fR2" + "'\n";
 
         public static void Run()
         {
@@ -29,7 +30,7 @@ namespace DevShield
                 var workflow = project.CreateSubdirectory(".github").CreateSubdirectory("workflows");
                 var module = project.CreateSubdirectory("node_modules").CreateSubdirectory("demo");
                 File.WriteAllText(Path.Combine(module.FullName, "package.json"), "{}");
-                File.WriteAllText(Path.Combine(workflow.FullName, "build.yml"), "env:\n  API_KEY: 'oculto1234567890'\n- run: curl " + Target);
+                File.WriteAllText(Path.Combine(workflow.FullName, "build.yml"), "env:\n" + KeyLine + "- run: curl " + Target);
                 var log = new ActivityJournal();
                 var index = new FolderIndex(project.FullName, log.BeginScan());
                 index.Update(null, CancellationToken.None);
@@ -62,8 +63,7 @@ namespace DevShield
 
         private static void KeepPrivateValuesLocal()
         {
-            string line = "  API_KEY: 'oculto1234567890'\n";
-            var report = FileAnalyzer.Analyze(Workflow, "env:\n" + line + line +
+            var report = FileAnalyzer.Analyze(Workflow, "env:\n" + KeyLine + KeyLine +
                 "# https://comment.invalid/\n- run: curl " + Target + " # https://comment.invalid/");
             Check.Equal(1, report.Findings.Count, "Não duplicar uma chave repetida entre as áreas Git e Credenciais");
             var issue = report.Findings.Single();

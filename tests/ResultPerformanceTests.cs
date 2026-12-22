@@ -92,7 +92,7 @@ namespace DevShield
         {
             File.WriteAllText(Path.Combine(folder, "requirements.txt"), "example==1.2.3");
             File.WriteAllText(Path.Combine(folder, "requirements-dev.txt"), "example==1.2.3");
-            File.WriteAllText(Path.Combine(folder, "example.ts"), "const token = 'exemplo1234567890'");
+            File.WriteAllText(Path.Combine(folder, "example.ts"), "const token = '" + "v9DPz8WQn2Ac7kMt" + "'");
             var store = new SettingsStore(folder);
             var options = new Settings { Folder = folder, Osv = true, PolicyPath = Path.Combine(folder, "policy.txt") };
             File.WriteAllText(options.PolicyPath, "PyPI/other@1.2.3");

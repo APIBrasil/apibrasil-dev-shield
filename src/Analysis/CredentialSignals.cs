@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace DevShield
@@ -8,40 +9,47 @@ namespace DevShield
     {
         private static readonly Regex PrivateKey = FileScan.Pattern(
             @"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----");
-        private static readonly Regex Aws = FileScan.Pattern(@"(?-i:\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)");
-        private static readonly Regex GitHub = FileScan.Pattern(
-            @"\b(?:gh[pousr]_[a-z0-9]{30,255}|github_pat_[a-z0-9_]{60,255})\b");
-        private static readonly Regex OpenAI = FileScan.Pattern(
-            @"\bsk-(?:(?:proj|svcacct|admin)-)?[a-z0-9_-]{32,256}(?![a-z0-9_-])");
         private static readonly Regex Assignment = FileScan.Pattern(
             @"(?:\b|_)(?:(?<api>apibrasil[_-]?(?:(?:device|bearer)[_-]?token|token|(?:api|secret)[_-]?key)|" +
-            @"device[_-]?token)|(?<aws>aws_secret_access_key)|(?:api|secret)[_-]?key|client[_-]?secret|" +
-            @"(?:access[_-]?|bearer[_-]?|auth[_-]?)?token|password|passwd|secret|authorization)" +
-            @"['""]?[ \t]{0,20}(?:=>|:|=)[ \t]{0,20}(?<quote>['""\x60])?(?:bearer[ \t]+)?" +
-            @"(?<value>[a-z0-9_./+=@!%:-]{12,512})(?=['""\x60\s;,}\]]|\z)", RegexOptions.Compiled);
+            @"device[_-]?token)|(?<aws>aws_secret_access_key)|(?:api|secret|private)[_-]?key|(?:client|api)[_-]?secret|" +
+            @"(?:(?:access|bearer|auth|refresh)[_-]?)?token|password|passwd|secret|authorization)" +
+            @"['""]?[ \t]{0,20}(?:=>|:|=)[ \t]{0,20}(?<quote>['""\x60])?(?<bearer>bearer[ \t]+)?" +
+            @"(?(quote)(?<value>[^'""\x60\s\\]{12,512})\k<quote>|" +
+            @"(?<value>[a-z0-9_./+=@!%:#^-]{12,512})(?=[\s;,}\]]|\z))", RegexOptions.Compiled);
         private static readonly Regex Placeholder = FileScan.Pattern(
-            @"\A(?:x+$|0+$|(?:seu|sua|your|example|exemplo|insira|replace|dummy|placeholder|changeme|redacted)[_-]|" +
-            @"(?:process|os|config|settings|env|this|self|options)\.)");
-        private static readonly Regex Identifier = FileScan.Pattern(@"\A[a-z_]+(?:\.[a-z_]+)*\z");
+            @"\A(?:(?:seu|sua|your|example|exemplo|insira|replace|dummy|placeholder|changeme|redacted|sample)(?:[_-]|\d)|" +
+            @"(?:process|os|config|settings|env|this|self|options)\.|(?:https?|file)://|\$[a-z_{]|\{\{)|" +
+            @"(?:token|password|passwd|secret|api[_-]?key)(?:[_-]?(?:here|aqui|v?\d+))?\z|\$\{");
+        private static readonly Regex Identifier = FileScan.Pattern(@"\A[a-z_][a-z_0-9]*(?:\.[a-z_][a-z_0-9]*)*\z");
+        private static readonly Regex HexKey = FileScan.Pattern(@"\A[0-9a-f]{32,128}\z");
 
-        public static void Read(string text, FileScan scan)
+        // Em código, um identificador sem aspas costuma ser uma referência a outra variável.
+        internal static bool AllowsBareValues(string path)
+        {
+            return path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".properties", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".npmrc", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith(".pypirc", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void Read(string text, FileScan scan, bool configuration = false)
         {
             if (text.Contains("PRIVATE KEY-----") && PrivateKey.IsMatch(text))
                 Report(scan, "Possível chave privada no projeto");
-            if ((text.Contains("AKIA") || text.Contains("ASIA")) && Aws.IsMatch(text))
-                Report(scan, "Possível identificador de chave AWS no projeto");
-            if ((text.Contains("gh") || text.Contains("github_pat_")) && GitHub.IsMatch(text))
-                Report(scan, "Possível token do GitHub no projeto");
-            if (text.Contains("sk-") && OpenAI.IsMatch(text))
-                Report(scan, "Possível chave da OpenAI no projeto");
+            if (JwtSignals.Contains(text)) Report(scan, "Possível JWT exposto no projeto");
+            foreach (var format in CredentialFormat.All)
+                if (format.Contains(text)) Report(scan, format.Title);
 
             if (!MayAssignCredential(text)) return;
             for (var match = Assignment.Match(text); match.Success; match = match.NextMatch())
             {
                 string value = match.Groups["value"].Value;
-                if (Placeholder.IsMatch(value) || GitHub.IsMatch(value) || OpenAI.IsMatch(value)) continue;
-                if (!match.Groups["quote"].Success && !match.Groups["api"].Success &&
-                    !match.Groups["aws"].Success && Identifier.IsMatch(value)) continue;
+                if (Placeholder.IsMatch(value) || CredentialFormat.ReservedPrefix.IsMatch(value)) continue;
+                if (!configuration && !match.Groups["quote"].Success && !match.Groups["bearer"].Success &&
+                    !match.Groups["api"].Success && !match.Groups["aws"].Success && Identifier.IsMatch(value)) continue;
+                if (!LooksLikeSecret(value)) continue;
                 if (match.Groups["api"].Success)
                     Report(scan, "Possível token ou chave da APIBrasil no projeto");
                 else if (match.Groups["aws"].Success)
@@ -49,6 +57,34 @@ namespace DevShield
                 else Report(scan, "Possível credencial gravada no projeto");
                 break;
             }
+        }
+
+        private static bool LooksLikeSecret(string value)
+        {
+            int dot = value.IndexOf('.');
+            if (dot >= 0 && (Identifier.IsMatch(value) || value.IndexOf('.', dot + 1) >= 0)) return false;
+
+            bool lower = false, upper = false, symbol = false, inDigits = false;
+            int digitGroups = 0;
+            foreach (char c in value)
+            {
+                if (Char.IsDigit(c))
+                {
+                    if (!inDigits) digitGroups++;
+                    inDigits = true;
+                    continue;
+                }
+                inDigits = false;
+                if (Char.IsLower(c)) lower = true;
+                else if (Char.IsUpper(c)) upper = true;
+                else if (c != '_' && c != '-') symbol = true;
+            }
+            // Um sufixo numérico é comum em nomes de campos, versões e exemplos.
+            bool password = symbol && (lower && upper || digitGroups > 0 && (lower || upper));
+            bool key = lower && upper && digitGroups >= 2 ||
+                value.Length >= 24 && digitGroups >= 3 && (lower || upper);
+            if (!password && !key && !(digitGroups >= 2 && HexKey.IsMatch(value))) return false;
+            return value.Distinct().Take(8).Count() == 8;
         }
 
         private static bool MayAssignCredential(string text)
@@ -71,6 +107,7 @@ namespace DevShield
 
         private static void Report(FileScan scan, string title)
         {
+            if (scan.Report.Findings.Any(f => f.Title == title)) return;
             scan.Report.Findings.Add(new Finding("Alto", title,
                 "Confira o arquivo localmente. Remova credenciais do código e revogue as que foram expostas.",
                 "", Protection.Credentials));

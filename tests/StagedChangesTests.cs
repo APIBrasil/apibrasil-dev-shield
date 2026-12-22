@@ -25,6 +25,16 @@ namespace DevShield
         private static void InspectsOnlyAddedLines()
         {
             Check.Equal(0, CheckDiff(""), "Nada preparado para commit");
+            Check.Equal(0, CheckDiff(Header + "@@ -0,0 +1 @@\n+token = 'refresh_token';\n"),
+                "Nome de campo não deve bloquear o commit");
+            Check.Equal(1, CheckDiff(Header + "@@ -0,0 +1 @@\n+const v = '" + JwtSignalsTests.Sample() + "';\n"),
+                "Bloquear um JWT literal mesmo sem nome de campo sensível");
+            string yaml = Header.Replace("src.js", "config.yml");
+            string addition = "@@ -0,0 +1 @@\n+API_SECRET: " + "N4wK7qTf92mX5Ra8Ys" + "\n";
+            Check.Equal(1, CheckDiff(yaml + addition + Header + "@@ -0,0 +1 @@\n+let n = 0;\n"),
+                "Manter o contexto do YAML ao ler o próximo arquivo");
+            Check.Equal(0, CheckDiff(Header + "@@ -0,0 +1 @@\n+token = userTokenV2ForTeam3;\n" +
+                yaml + "@@ -0,0 +1 @@\n+active: true\n"), "Uma referência de código não pertence ao YAML seguinte");
             Check.Equal(0, CheckDiff(Header + "@@ -3 +3 @@\n-" + Sensitive + "\n+token = process.env.APIBRASIL_TOKEN\n"),
                 "Remover um segredo deve ser permitido");
             Check.Equal(0, CheckDiff(Header + "@@ -7 +7,2 @@\n " + Sensitive + "\n+let n = 4;\n"),
