@@ -1,0 +1,35 @@
+name: Sugerir uma melhoria
+description: Nova regra de detecção, novo recurso ou ajuste em algo que já existe.
+title: "[Sugestão] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: Tipo de sugestão
+      options:
+        - Nova regra de detecção
+        - Novo recurso
+        - Melhoria em um recurso existente
+        - Documentação
+    validations:
+      required: true
+  - type: textarea
+    id: problema
+    attributes:
+      label: Que problema isso resolve?
+      placeholder: "Ex.: hoje o scanner não avisa quando..."
+    validations:
+      required: true
+  - type: textarea
+    id: solucao
+    attributes:
+      label: Como deveria funcionar?
+      description: Para uma nova regra, inclua um exemplo que deve gerar alerta e outro que não deve.
+    validations:
+      required: true
+  - type: textarea
+    id: contexto
+    attributes:
+      label: Referências ou alternativas
+      description: Opcional. Links, capturas ou outras formas de resolver, sem dados sensíveis.
