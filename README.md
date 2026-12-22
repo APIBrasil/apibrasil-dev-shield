@@ -128,7 +128,7 @@ No Windows com .NET Framework 4.8 e PowerShell 5.1 ou 7, execute na raiz do repo
 
 O script executa os testes e gera o executável, o MSI e o ZIP portátil em `dist`. A versão avança após a validação dos dois pacotes. Para testar e gerar apenas o executável, use `.\build.ps1 -SkipMsi`.
 
-A cada push na `main`, o [GitHub Actions](https://github.com/APIBrasil/apibrasil-dev-shield/actions/workflows/release-windows.yml) compila o commit no Windows e publica os três downloads se os testes passarem. O fluxo incrementa o último número da maior versão entre `VERSION` e as tags `vX.Y.Z`. Ele cria a tag no commit enviado, sem gravar outro commit na `main`.
+A cada push na `stable`, o [GitHub Actions](https://github.com/APIBrasil/apibrasil-dev-shield/actions/workflows/release-windows.yml) compila o commit no Windows e publica os três downloads se os testes passarem. O fluxo incrementa o último número da maior versão entre `VERSION` e as tags `vX.Y.Z`. Ele cria a tag no commit enviado, sem gravar outro commit na `stable`.
 
 ### Verificar um projeto antes de instalar pacotes
 

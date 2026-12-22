@@ -2,11 +2,11 @@ name: Release do Windows
 
 on:
   push:
-    branches: [main]
+    branches: [stable]
 
 # Cada build precisa enxergar a tag publicada pelo anterior.
 concurrency:
-  group: release-windows-main
+  group: release-windows-stable
   queue: max
 
 jobs:
