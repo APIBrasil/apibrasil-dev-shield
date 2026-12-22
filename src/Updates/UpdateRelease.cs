@@ -1,11 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Text;
 using System.Threading;
-using System.Web.Script.Serialization;
 
 namespace DevShield
 {
@@ -13,30 +10,36 @@ namespace DevShield
     {
         internal const string ManifestName = "DevShield-update.p7m";
         internal const int MaxPackage = 32 * 1024 * 1024;
-        private const int MaxMetadata = 1024 * 1024;
-        private const string Repo = "APIBrasil/apibrasil-dev-shield";
+        private const string Releases = "https://github.com/APIBrasil/apibrasil-dev-shield/releases/";
         private readonly HttpClient http;
 
         internal UpdateRelease(HttpClient http) { this.http = http; }
 
-        internal static Version Latest(string json)
+        internal static Version Latest(string location)
         {
-            var data = new JavaScriptSerializer { MaxJsonLength = MaxMetadata, RecursionLimit = 20 }
-                .DeserializeObject(json) as Dictionary<string,object>;
-            object draft, preview, tag;
-            if (data == null || !data.TryGetValue("draft", out draft) || !false.Equals(draft) ||
-                !data.TryGetValue("prerelease", out preview) || !false.Equals(preview) ||
-                !data.TryGetValue("tag_name", out tag) || !(tag is string) || !((string)tag).StartsWith("v", StringComparison.Ordinal))
+            const string prefix = Releases + "tag/v";
+            if (location == null || !location.StartsWith(prefix, StringComparison.Ordinal))
                 throw new InvalidDataException();
-            return UpdateManifest.ParseVersion(((string)tag).Substring(1));
+            return UpdateManifest.ParseVersion(location.Substring(prefix.Length));
+        }
+
+        // A API anônima tem cota compartilhada por IP. O link público fornece a tag sem exigir token.
+        private Version PublishedVersion(CancellationToken token)
+        {
+            using (var request = Request(new Uri(Releases + "latest")))
+            using (var response = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).GetAwaiter().GetResult())
+            {
+                if (response.StatusCode != HttpStatusCode.Found || response.Headers.Location == null)
+                    throw new InvalidDataException();
+                return Latest(response.Headers.Location.OriginalString);
+            }
         }
 
         internal UpdatePackage Fetch(Version current, bool installer, CancellationToken token)
         {
-            var metadata = Download(new Uri("https://api.github.com/repos/" + Repo + "/releases/latest"), MaxMetadata, token);
-            Version latest = Latest(Encoding.UTF8.GetString(metadata));
+            Version latest = PublishedVersion(token);
             if (latest <= current) return null;
-            var root = new Uri("https://github.com/" + Repo + "/releases/download/v" + latest + "/");
+            var root = new Uri(Releases + "download/v" + latest + "/");
             byte[] signed = Download(new Uri(root, ManifestName), UpdateManifest.MaxBytes, token);
             var manifest = UpdateManifest.Read(signed);
             if (manifest.Version != latest) throw new InvalidDataException();

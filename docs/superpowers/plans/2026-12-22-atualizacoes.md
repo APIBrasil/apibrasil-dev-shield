@@ -42,7 +42,7 @@ Usar `subagent-driven-development` por frente de trabalho ou `executing-plans` p
 
 - [x] Em `tests/UpdateTests.cs`, testar versão antiga, atual, preliminar, resposta grande, redirecionamento externo, assinatura diferente e conteúdo modificado.
 - [x] Em `packaging` criar o manifesto binário `DevShield-update.p7m`, contendo a identificação do produto, versão e SHA-256 do EXE e MSI. Assinar com o certificado usado para o EXE em `.github/workflows/release-windows.yml`.
-- [x] Usar `src/Updates` para consultar a API pública da release estável, validar versão e assinatura CMS pelo certificado fixado e conferir o hash dos bytes baixados. Aceitar só endereços HTTPS de distribuição do GitHub.
+- [x] Usar `src/Updates` para consultar o link público da release estável, validar versão e assinatura CMS pelo certificado fixado e conferir o hash dos bytes baixados. Aceitar só endereços HTTPS de distribuição do GitHub.
 - [x] Verificar o pacote com dados de teste e incluir uma checagem do manifesto real antes da publicação.
 
 ## 4. Instalação e retorno
@@ -56,4 +56,4 @@ Usar `subagent-driven-development` por frente de trabalho ou `executing-plans` p
 
 - [x] Atualizar `README.md`, guia, privacidade e listagem da Store. Revisar as mudanças e validar o build integrado e os pacotes.
 - [x] Em cópia limpa executar `./build.ps1 -PrepareRelease -ReleaseTags @(git tag --list 'v*')` com as tags da raiz, `./obj/Tests.exe --tray-smoke`, `./packaging/Build-Distribution.ps1` e o teste MSIX.
-- [ ] Integrar por PR na `stable`, acompanhar o workflow e baixar os arquivos publicados. Conferir a assinatura, os hashes, o manifesto e as cópias do EXE nos pacotes.
+- [x] Integrar por PR na `stable`, acompanhar o workflow e baixar os arquivos publicados. Conferir a assinatura, os hashes, o manifesto e as cópias do EXE nos pacotes.
