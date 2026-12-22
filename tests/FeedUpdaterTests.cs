@@ -31,6 +31,14 @@ namespace DevShield
                     RejectsInvalidManifests(root);
                     CancelledImportDiscardsStaging(root);
                     ReaderAllowsAtomicReplacement(root);
+                    DailyRenewal(root);
+                    SlowFailuresLeaveTimeForManualWork(root);
+                    FreshListExpiresBeforeRetry(root);
+                    BlockedImportKeepsRenewal(root);
+                    KeepLocalCopies(root);
+                    ProtectFileCreatedDuringDownload(root);
+                    DisableDuringDownload(root);
+                    CancelDailyDownloads(root);
                     DownloadSurvivesDialogClosing(root);
                     FailedDownloadKeepsLocalList(root);
                     ExitCancelsPendingRequest(root);
@@ -40,6 +48,244 @@ namespace DevShield
                     SynchronizationContext.SetSynchronizationContext(previousContext);
                     Directory.Delete(root, true);
                 }
+            }
+        }
+
+        // As datas de cada publicação continuam valendo depois de reiniciar, mesmo com falha de outra fonte.
+        private static void DailyRenewal(string root)
+        {
+            var store = new SettingsStore(Path.Combine(root, "daily"));
+            var options = new Settings();
+            DateTime now = DateTime.UtcNow;
+            var server = new DailyServer();
+            using (var http = new HttpClient(server))
+            {
+                using (var feed = new FeedUpdater(store, http, () => now))
+                {
+                    feed.CheckForUpdates(new Settings { AutoUpdateLists = false });
+                    Check.True(!feed.Busy && server.Requests.Count == 0, "Não consultar fontes quando desativado");
+                    Refresh(feed, options);
+                    Check.True(server.Requests.Count == 5 && !File.Exists(store.ListPath) &&
+                        FeedCatalog.All.Skip(1).All(s => File.Exists(store.PathFor(s))),
+                        "Baixar as cinco fontes públicas sem chave");
+                    Check.True(!File.Exists(Path.Combine(store.DataDirectory, "settings.json")),
+                        "Baixar listas sem tornar permanentes preferências não salvas");
+                }
+                now = now.AddMinutes(1439);
+                using (var feed = new FeedUpdater(store, http, () => now))
+                {
+                    options.Key = Key;
+                    var messages = new List<string>();
+                    feed.Changed += (status, updated) => messages.Add(status);
+                    Refresh(feed, options);
+                    Check.True(server.Requests.Count == 6 && File.Exists(store.ListPath) &&
+                        server.Requests.Last().Contains(Key), "Após 23h59 baixar apenas o URLhaus recém-configurado");
+                    server.FailPhishunt = true;
+                    now = now.AddMinutes(1);
+                    Refresh(feed, options);
+                    Check.True(server.Requests.Count == 11 && File.ReadAllText(store.PathFor(FeedSource.Phishunt)) == Previous &&
+                        messages.Any(s => s.Contains("Phishunt") && s.Contains("Falha")),
+                        "Às 24h preservar o arquivo após falha e seguir com as demais fontes");
+                    Check.True(feed.Source == FeedSource.None && feed.Updated && feed.Status.Contains("falha"),
+                        "O resumo do lote deve sinalizar falhas sem atribuí-las à última fonte");
+                    Check.True(messages.All(s => !s.Contains(Key)) && server.Requests.Count(s => s.Contains(Key)) == 1,
+                        "Reservar a chave ao URLhaus e omiti-la dos logs");
+                    server.FailPhishunt = false;
+                    Refresh(feed, options);
+                    Check.Equal(11, server.Requests.Count, "Evitar tentativas contínuas");
+                    now = now.AddMinutes(5);
+                    Refresh(feed, options);
+                    Check.True(server.Requests.Count == 12 && server.Requests.Last().Contains("phishunt.io"),
+                        "Retomar somente a fonte com falha");
+                }
+            }
+        }
+
+        // Cinco timeouts levam mais que o intervalo mínimo entre requisições da primeira fonte.
+        private static void SlowFailuresLeaveTimeForManualWork(string root)
+        {
+            var store = new SettingsStore(Path.Combine(root, "timeouts"));
+            DateTime now = DateTime.UtcNow;
+            var server = new DailyServer { Timeout = () => now = now.AddSeconds(90) };
+            using (var http = new HttpClient(server))
+            using (var feed = new FeedUpdater(store, http, () => now))
+            {
+                Refresh(feed, new Settings());
+                Check.Equal(5, server.Requests.Count, "Tentar as cinco listas públicas");
+                server.Timeout = null;
+                now = now.AddMinutes(4);
+                Refresh(feed, new Settings());
+                Check.Equal(5, server.Requests.Count, "Manter a janela manual após um lote lento");
+                now = now.AddMinutes(1);
+                Refresh(feed, new Settings());
+                Check.Equal(10, server.Requests.Count, "Repetir cinco minutos após terminar o lote");
+            }
+        }
+
+        private static void FreshListExpiresBeforeRetry(string root)
+        {
+            var store = new SettingsStore(Path.Combine(root, "mixed"));
+            DateTime now = DateTime.UtcNow;
+            var server = new DailyServer();
+            using (var http = new HttpClient(server))
+            using (var feed = new FeedUpdater(store, http, () => now))
+            {
+                feed.StartDownload(FeedSource.Phishunt);
+                Await(() => !feed.Busy, "Salvar uma lista válida antes de ficar offline");
+                now = now.AddMinutes(1433);
+                server.Timeout = () => now = now.AddSeconds(90);
+                Refresh(feed, new Settings());
+                server.Timeout = null;
+                now = now.AddMinutes(1);
+                Refresh(feed, new Settings());
+                Check.True(server.Requests.Count == 6 && server.Requests.Last().Contains("phishunt.io"),
+                    "Às 24h renovar a lista válida sem antecipar novas tentativas das que falharam");
+                now = now.AddMinutes(4);
+                Refresh(feed, new Settings());
+                Check.Equal(10, server.Requests.Count, "Manter o horário de repetição das outras quatro fontes");
+            }
+        }
+
+        // Um leitor sem FileShare.Delete impede a troca, mas não revoga a origem da lista anterior.
+        private static void BlockedImportKeepsRenewal(string root)
+        {
+            var store = new SettingsStore(Path.Combine(root, "blocked"));
+            DateTime now = DateTime.UtcNow;
+            var server = new DailyServer();
+            using (var http = new HttpClient(server))
+            using (var feed = new FeedUpdater(store, http, () => now))
+            {
+                Refresh(feed, new Settings());
+                string input = Path.Combine(root, "replacement.txt");
+                File.WriteAllText(input, "https://replacement.invalid/item");
+                string path = store.PathFor(FeedSource.Phishunt);
+                using (File.OpenRead(path))
+                {
+                    feed.StartImport(input, FeedSource.Phishunt);
+                    Check.True(feed.ManualTransfer, "Sinalizar importação ativa antes de reiniciar o aplicativo");
+                    Await(() => !feed.Busy, "Concluir tentativa de importação bloqueada");
+                    Check.True(!feed.Updated && File.ReadAllText(path) == Previous,
+                        "Manter os dados válidos quando não puder trocar a lista");
+                }
+                now = now.AddDays(1);
+                Refresh(feed, new Settings());
+                Check.Equal(2, server.Requests.Count(s => s.Contains("phishunt.io")),
+                    "Continuar renovando a lista depois de uma importação bloqueada");
+            }
+        }
+
+        // Uma alteração externa de mesmo tamanho e data também torna a origem incerta.
+        private static void KeepLocalCopies(string root)
+        {
+            var store = new SettingsStore(Directory.CreateDirectory(Path.Combine(root, "origins")).FullName);
+            var path = store.PathFor(FeedSource.Phishunt);
+            const string local = "https://personal.invalid/file";
+            File.WriteAllText(path, local);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-10));
+            var server = new DailyServer();
+            DateTime now = DateTime.UtcNow;
+            using (var http = new HttpClient(server))
+            using (var feed = new FeedUpdater(store, http, () => now))
+            {
+                Refresh(feed, new Settings());
+                Check.True(server.Requests.Count == 4 && File.ReadAllText(path) == local,
+                    "Não sobrescrever listas de versões sem identificação de origem");
+                Check.Equal(FeedSource.Phishunt, feed.PreferredSource(),
+                    "Manter a seleção de versões antigas sem marcador após o primeiro lote automático");
+                feed.StartDownload(FeedSource.Phishunt);
+                Await(() => !feed.Busy, "Concluir o download manual da lista antiga");
+                now = now.AddDays(1);
+                Refresh(feed, new Settings());
+                Check.True(server.Requests.Count == 10 && feed.PreferredSource() == FeedSource.Phishunt,
+                    "Renovar downloads manuais e preservar a última escolha do usuário");
+                string input = Path.Combine(root, "private.txt");
+                File.WriteAllText(input, Previous);
+                File.SetLastWriteTimeUtc(input, now.AddDays(-8));
+                feed.StartImport(input, FeedSource.TweetFeed);
+                Await(() => !feed.Busy, "Importar arquivo antigo idêntico ao remoto");
+                var previousDate = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, local);
+                File.SetLastWriteTimeUtc(path, previousDate);
+                now = now.AddDays(1);
+                Refresh(feed, new Settings());
+                Check.True(server.Requests.Count == 13 && File.ReadAllText(path) == local &&
+                    feed.PreferredSource() == FeedSource.TweetFeed,
+                    "Preservar a importação explícita e o arquivo editado por fora");
+            }
+        }
+
+        private static void CancelDailyDownloads(string root)
+        {
+            var store = new SettingsStore(Path.Combine(root, "cancel-daily"));
+            var server = new BlockingServer();
+            using (var http = new HttpClient(server))
+            using (var feed = new FeedUpdater(store, http))
+            {
+                feed.CheckForUpdates(new Settings());
+                Await(() => server.Started, "Começar a primeira lista pública");
+                Check.True(!feed.ManualTransfer, "Distinguir o lote diário de uma operação manual");
+                Check.True(!feed.StartDownload(FeedSource.TweetFeed), "Serializar os downloads manuais e diários");
+                feed.Dispose();
+                Await(() => server.Cancelled && !feed.Busy, "Cancelar todo o lote na saída");
+                Check.True(server.Requests == 1 && !File.Exists(store.PathFor(FeedSource.Phishunt)),
+                    "Sair sem iniciar outra lista nem publicar resposta incompleta");
+            }
+        }
+
+        private static void ProtectFileCreatedDuringDownload(string root)
+        {
+            var store = new SettingsStore(Path.Combine(root, "changed"));
+            var server = new BlockingServer { Reply = Previous };
+            using (var http = new HttpClient(server))
+            using (var feed = new FeedUpdater(store, http))
+            {
+                feed.CheckForUpdates(new Settings());
+                Await(() => server.Started, "Aguardar a primeira requisição");
+                string path = store.PathFor(FeedSource.Phishunt);
+                const string local = "https://private.invalid/list";
+                File.WriteAllText(path, local);
+                server.Release.Set();
+                Await(() => !feed.Busy, "Encerrar o primeiro lote");
+                Check.Equal(local, File.ReadAllText(path), "Não apagar uma lista criada enquanto a rede respondia");
+            }
+        }
+
+        private static void DisableDuringDownload(string root)
+        {
+            var store = new SettingsStore(Path.Combine(root, "withdraw"));
+            var server = new BlockingServer();
+            using (var http = new HttpClient(server))
+            using (var feed = new FeedUpdater(store, http))
+            {
+                feed.CheckForUpdates(new Settings());
+                Await(() => server.Started, "Aguardar o primeiro download");
+                feed.ResetSchedule();
+                Await(() => server.Cancelled && !feed.Busy, "Cancelar ao desativar o agendamento");
+                Check.True(feed.Status.Contains("interrompida") && !feed.Updated && server.Requests == 1,
+                    "Remover o progresso do download interrompido sem iniciar outra fonte");
+            }
+        }
+
+        private static void Refresh(FeedUpdater feed, Settings options)
+        {
+            feed.CheckForUpdates(options);
+            Await(() => !feed.Busy, "Concluir atualização diária");
+        }
+
+        private sealed class DailyServer : HttpMessageHandler
+        {
+            public readonly List<string> Requests = new List<string>();
+            public bool FailPhishunt;
+            public Action Timeout;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                var url = request.RequestUri.AbsoluteUri;
+                Requests.Add(url);
+                if (Timeout != null) { Timeout(); throw new TimeoutException(); }
+                if (FailPhishunt && url.Contains("phishunt.io")) throw new HttpRequestException();
+                var body = url.Contains("urlhaus") ? Export : url.EndsWith(".json") ? @"{""sample"":null}" : Previous;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
             }
         }
 

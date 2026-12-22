@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace DevShield
 {
@@ -11,7 +13,8 @@ namespace DevShield
     {
         private sealed class Cached
         {
-            public DateTime Modified;
+            public FileInformation File;
+            public byte[] Digest;
             public FeedList List;
         }
 
@@ -19,6 +22,7 @@ namespace DevShield
         private readonly Action<string,string> log;
         private readonly Dictionary<FeedSource,Cached> cache = new Dictionary<FeedSource,Cached>();
         private FeedSource unavailable;
+        private bool invalidated;
         public bool Failed { get { return unavailable != FeedSource.None; } }
         public bool HasManifests
         {
@@ -31,7 +35,7 @@ namespace DevShield
             this.log = log;
         }
 
-        public void Invalidate() { cache.Clear(); }
+        public void Invalidate() { invalidated = true; }
 
         public string Refresh(bool full, CancellationToken token)
         {
@@ -40,9 +44,10 @@ namespace DevShield
             foreach (var source in FeedCatalog.All)
             {
                 token.ThrowIfCancellationRequested();
-                string state = Load(source, full, token);
+                string state = Load(source, full || invalidated, token);
                 if (state != null) status.Add(state);
             }
+            invalidated = false;
             return status.Count == 0 ? "Sem listas locais" : String.Join(" · ", status);
         }
 
@@ -54,18 +59,15 @@ namespace DevShield
                 // File.Exists também retorna false em caso de acesso negado, ocultando uma falha da CLI.
                 if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                     throw new InvalidDataException();
-                var modified = File.GetLastWriteTimeUtc(path);
                 Cached current;
-                if (!cache.TryGetValue(source, out current) || current.Modified != modified)
+                if (!cache.TryGetValue(source, out current) || full || !Unchanged(path, current.File))
                 {
-                    log(source.Label(), "Carregando lista local");
-                    current = new Cached { Modified = modified, List = FeedList.Load(path, token, source) };
-                    cache[source] = current;
-                    if (current.List.Skipped > 0)
-                        log(source.Label(), "Linhas ignoradas por formato incompatível · " + current.List.Skipped);
+                    // O download pode substituir o arquivo enquanto a leitura termina na versão aberta.
+                    using (var stream = LocalSource.Open(path, allowReplacement: true))
+                        current = Read(source, stream, current, token);
                 }
                 return source.Label() + " " + current.List.Count.ToString("N0") +
-                    (modified < DateTime.UtcNow.AddDays(-1) ? " (desatualizada)" : "");
+                    (current.File.Modified < DateTime.UtcNow.AddDays(-1) ? " (desatualizada)" : "");
             }
             catch (Exception error)
             {
@@ -82,6 +84,66 @@ namespace DevShield
                 return status;
             }
         }
+
+        // A consulta de metadados não disputa acesso de leitura com quem estiver usando a lista.
+        private static bool Unchanged(string path, FileInformation previous)
+        {
+            const uint openReparsePoint = 0x00200000;
+            using (var handle = CreateFileW(@"\\?\" + path, 0, FileShare.ReadWrite | FileShare.Delete,
+                IntPtr.Zero, FileMode.Open, openReparsePoint, IntPtr.Zero))
+            {
+                if (!FolderIndex.MatchesPath(handle, path)) return false;
+                var file = Inspect(handle);
+                return file.Volume == previous.Volume && file.IdHigh == previous.IdHigh && file.IdLow == previous.IdLow &&
+                    file.SizeHigh == previous.SizeHigh && file.SizeLow == previous.SizeLow && file.Modified == previous.Modified;
+            }
+        }
+
+        private Cached Read(FeedSource source, FileStream stream, Cached current, CancellationToken token)
+        {
+            var file = Inspect(stream.SafeFileHandle);
+            // Mesmo tamanho e horário não comprovam o conteúdo em uma leitura completa ou após importação.
+            byte[] digest = FeedList.Fingerprint(stream, source, token);
+            if (current == null || !current.Digest.SequenceEqual(digest))
+            {
+                log(source.Label(), "Carregando lista local");
+                stream.Position = 0;
+                current = new Cached { Digest = digest, List = FeedList.Read(stream, token, source) };
+                if (current.List.Skipped > 0)
+                    log(source.Label(), "Linhas ignoradas por formato incompatível · " + current.List.Skipped);
+                cache[source] = current;
+            }
+            current.File = file;
+            return current;
+        }
+
+        private static FileInformation Inspect(SafeFileHandle handle)
+        {
+            FileInformation file;
+            if (!GetFileInformationByHandle(handle, out file) || file.Links != 1 ||
+                (file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new InvalidDataException();
+            return file;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FileInformation
+        {
+            public FileAttributes Attributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+            public uint Volume, SizeHigh, SizeLow, Links, IdHigh, IdLow;
+            public DateTime Modified
+            {
+                get { return DateTime.FromFileTimeUtc(((long)Written.dwHighDateTime << 32) | (uint)Written.dwLowDateTime); }
+            }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share,
+            IntPtr security, FileMode mode, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation info);
 
         public FeedSource Match(string address)
         {
@@ -132,7 +194,7 @@ namespace DevShield
                     int total = packages.Count(p => p.Ecosystem == ecosystem);
                     detail = total == 1 ? "1 versão comparada" : total + " versões comparadas";
                 }
-                log(pair.Key.Label(), detail + " · lista de " + pair.Value.Modified.ToLocalTime().ToString("dd/MM/yyyy HH:mm"));
+                log(pair.Key.Label(), detail + " · lista de " + pair.Value.File.Modified.ToLocalTime().ToString("dd/MM/yyyy HH:mm"));
             }
         }
     }

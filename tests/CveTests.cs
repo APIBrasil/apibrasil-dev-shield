@@ -172,7 +172,7 @@ namespace DevShield
             var path = Path.Combine(project.FullName, "requirements.txt");
             File.WriteAllText(path, "example==1.2.3\n");
             var store = new SettingsStore(root.CreateSubdirectory("preferences").FullName);
-            store.Save(new Settings { Folder = project.FullName, Osv = true });
+            store.Save(new Settings { Folder = project.FullName, Osv = true, AutoUpdateLists = false });
             var stub = new Sources();
             var context = SynchronizationContext.Current;
             try

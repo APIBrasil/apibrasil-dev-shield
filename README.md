@@ -55,7 +55,9 @@ Descubra qual dependência tem uma CVE, qual workflow pede permissões demais ou
 3. **Filtre a lista.** Clique em **Críticos**, **Altos** ou **Revisar** na legenda. Use **CVEs** para restringir os resultados a vulnerabilidades identificadas. Clique de novo para desfazer o filtro.
 4. **Localize o arquivo.** Selecione a linha e clique em **Mostrar no Explorador**. O menu de clique direito e <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> fazem o mesmo. O Explorador abre a pasta com o arquivo selecionado, sem executá-lo. A ação aceita caminhos de até 259 caracteres.
 
-Fechar a janela mantém o monitor na bandeja. Antes de atualizar, escolha **Sair** no menu do ícone. O EXE da release usa um certificado autoassinado. O Windows pode mostrar um aviso de editor desconhecido. [Veja como conferir a assinatura](docs/guia/README.md#conferir-a-assinatura).
+**Atualizar o programa.** No topo da janela, clique em **Atualizar** para baixar a versão estável do GitHub, conferir a assinatura do manifesto e o arquivo, instalar e reabrir o Dev Shield. A instalação MSI continua por usuário. No modo portátil, só o executável é substituído. Se sua versão ainda não tem o botão, escolha **Sair** na bandeja e baixe a nova versão uma vez.
+
+O EXE usa um certificado autoassinado. O Windows pode mostrar um aviso de editor desconhecido. [Veja como conferir a assinatura](docs/guia/README.md#conferir-a-assinatura).
 
 ## Escanear uma pasta, um disco ou o PC completo
 
@@ -91,7 +93,7 @@ Use **Abrir PDF** no resultado ou **Escanear → Quarentena** para restaurar um 
 
 Consulte a [política de privacidade do Dev Shield](docs/privacidade.md) para conhecer os dados locais, as consultas opcionais e as formas de apagar os registros.
 
-As consultas externas começam desligadas. A análise local funciona sem enviar o código do projeto. Em [Fontes e ajustes](docs/media/listas-locais.png), escolha quais dados externos usar.
+O Dev Shield baixa as listas públicas de ameaças **a cada 24 horas** enquanto estiver aberto, inclusive na bandeja. O URLhaus participa se houver uma chave válida salva. Para desligar, desmarque **Atualizar listas automaticamente a cada 24 horas** em **Fontes e ajustes** e salve. As consultas de pacotes ao OSV começam desligadas.
 
 | Fonte | Como funciona |
 | --- | --- |
@@ -101,7 +103,7 @@ As consultas externas começam desligadas. A análise local funciona sem enviar 
 | [URLhaus](https://urlhaus.abuse.ch/api/), [Phishunt](https://phishunt.io/), [TweetFeed](https://tweetfeed.live/blocklists/) e [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | Importe ou baixe listas para comparar URLs no computador. O download do URLhaus requer chave. O scanner não visita os endereços encontrados. |
 | [Datadog Security Labs](https://github.com/DataDog/malicious-software-packages-dataset#usage) | Detecta pacotes maliciosos e versões comprometidas em listas separadas para npm e PyPI. A comparação funciona offline, mesmo com o OSV desligado. |
 
-Para baixar uma lista pública, abra **Fontes e ajustes → Listas de URLs e pacotes**, selecione a fonte e clique em **Baixar sem chave**. Repita para cada lista desejada. [Veja os formatos e os limites](docs/guia/README.md#atualizar-as-listas-de-urls-e-pacotes).
+Listas importadas ou de origem desconhecida permanecem locais. Para incluir uma delas na renovação, selecione a fonte em **Fontes e ajustes** e baixe a lista manualmente uma vez. [Veja os formatos e os limites](docs/guia/README.md#atualizar-as-listas-de-urls-e-pacotes).
 
 Os três serviços de vulnerabilidades compartilham uma opção. O OSV fornece a busca inicial, e o aplicativo reutiliza as respostas em cache. Confira o rodapé se uma fonte falhar ou a leitura ficar incompleta.
 
@@ -132,7 +134,7 @@ No Windows com .NET Framework 4.8 e PowerShell 5.1 ou 7, execute na raiz do repo
 
 O script executa os testes e gera o executável, o MSI e o ZIP portátil em `dist`. A versão avança após a validação dos dois pacotes. Para testar e gerar apenas o executável, use `.\build.ps1 -SkipMsi`.
 
-A cada push na `stable`, o [GitHub Actions](https://github.com/APIBrasil/apibrasil-dev-shield/actions/workflows/release-windows.yml) compila o commit no Windows e publica os três downloads se os testes passarem. O fluxo incrementa o último número da maior versão entre `VERSION` e as tags `vX.Y.Z`. Ele cria a tag no commit enviado, sem gravar outro commit na `stable`.
+A cada push na `stable`, o [GitHub Actions](https://github.com/APIBrasil/apibrasil-dev-shield/actions/workflows/release-windows.yml) compila o commit no Windows e publica os três downloads e o manifesto assinado `DevShield-update.p7m` se os testes passarem. O fluxo incrementa o último número da maior versão entre `VERSION` e as tags `vX.Y.Z`. Ele cria a tag no commit enviado, sem gravar outro commit na `stable`.
 
 Depois da release, o fluxo valida também o [pacote MSIX para a Microsoft Store](docs/microsoft-store/README.md). O envio para certificação é uma etapa separada.
 

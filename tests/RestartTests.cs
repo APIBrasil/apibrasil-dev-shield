@@ -17,6 +17,7 @@ namespace DevShield
                 var project = temp.CreateSubdirectory("projeto").FullName;
                 var data = temp.CreateSubdirectory("dados").FullName;
                 var store = new SettingsStore(data);
+                store.Save(new Settings { AutoUpdateLists = false });
                 const string url = "https://example.invalid/project?token=valor_privado";
                 File.WriteAllText(store.PathFor(FeedSource.Phishunt), url);
                 File.WriteAllText(Path.Combine(project, "package.json"), "{\"homepage\":\"" + url + "\"}");

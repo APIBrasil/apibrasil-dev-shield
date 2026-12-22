@@ -41,7 +41,18 @@ jobs:
           .\tests\SignatureTests.ps1
           .\packaging\Build-Distribution.ps1
 
-      - name: Publicar os três downloads no GitHub Releases
+      - name: Assinar o manifesto de atualização
+        shell: pwsh
+        env:
+          DEVSHIELD_SIGNING_PFX: ${{ secrets.DEVSHIELD_SIGNING_PFX }}
+          DEVSHIELD_SIGNING_PASSWORD: ${{ secrets.DEVSHIELD_SIGNING_PASSWORD }}
+        run: .\packaging\Sign-Executable.ps1 -UpdateManifest
+
+      - name: Verificar o manifesto com o mesmo leitor do aplicativo
+        shell: pwsh
+        run: .\obj\Tests.exe --verify-update dist
+
+      - name: Publicar os três downloads e o manifesto no GitHub Releases
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,6 +65,7 @@ jobs:
               $previous = "APIBrasil-Dev-Shield-$($tag.Substring(1))"
               if ($LASTEXITCODE -ne 0 -or $release.isDraft -or
                   $release.assets.name -notcontains 'DevShield.exe' -or
+                  $release.assets.name -notcontains 'DevShield-update.p7m' -or
                   $release.assets.name -notcontains "$previous.msi" -or
                   $release.assets.name -notcontains "$previous-portable.zip") {
                 throw "A tag $tag já existe, mas a publicação está incompleta. Confira o GitHub Releases."
@@ -64,10 +76,10 @@ jobs:
           }
           $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
           $package = "dist/APIBrasil-Dev-Shield-$version"
-          $downloads = @('dist/DevShield.exe', "$package.msi", "$package-portable.zip")
+          $downloads = @('dist/DevShield.exe', "$package.msi", "$package-portable.zip", 'dist/DevShield-update.p7m')
           gh release create "v$version" @downloads --target $env:GITHUB_SHA --latest `
             --title "APIBrasil Dev Shield $version para Windows" --generate-notes `
-            --notes 'Abra DevShield.exe sem instalar, use o MSI para instalar ou extraia o ZIP portátil com o guia e a licença. Requer Windows com .NET Framework 4.8 ou superior.'
+            --notes 'Abra DevShield.exe sem instalar, use o MSI para instalar ou extraia o ZIP portátil com o guia e a licença. Requer Windows com .NET Framework 4.8 ou superior. O botão Atualizar usa o manifesto assinado DevShield-update.p7m automaticamente. Não é preciso baixar o manifesto à parte.'
 
   store:
     needs: release

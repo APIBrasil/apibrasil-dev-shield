@@ -4,7 +4,9 @@ Atualizada em 22 de dezembro de 2026
 
 O APIBrasil Dev Shield analisa projetos no seu computador com Windows, sem exigir cadastro. O aplicativo não envia código, histórico, relatórios ou estatísticas de uso à APIBrasil.
 
-**As consultas externas começam desligadas.** Para manter nomes e versões de pacotes em sigilo, deixe a consulta ao OSV desligada no monitor e na varredura manual. Evite também abrir as páginas públicas desses pacotes.
+**A atualização das listas de ameaças começa ligada.** O Dev Shield baixa as listas públicas ausentes e as renova a cada 24 horas enquanto estiver aberto, inclusive na bandeja. Se você salvou uma chave válida do URLhaus, o programa também a usa para renovar essa lista. Para interromper os downloads automáticos, desmarque **Atualizar listas automaticamente a cada 24 horas** em **Fontes e ajustes** e clique em **Salvar**.
+
+**A consulta de pacotes ao OSV começa desligada.** Para manter nomes e versões em sigilo, deixe essa opção desligada no monitor e na varredura manual. Evite também abrir as páginas públicas desses pacotes.
 
 ## O que o aplicativo lê
 
@@ -26,7 +28,8 @@ Em **Fontes e ajustes**, marque ou desmarque **Verificar CVEs com OSV, GitHub Ad
 | --- | --- |
 | Consultar vulnerabilidades e malware | O OSV recebe o nome, a versão exata e o ecossistema de cada pacote consultado, **inclusive privado**. No reparo de dependências, recebe também a versão proposta. |
 | Detalhar avisos com o OSV ativo | O OSV e o GitHub recebem identificadores públicos de avisos. O aplicativo baixa do GitHub o catálogo CISA KEV e compara as vulnerabilidades no computador. |
-| Baixar listas públicas | O aplicativo pede a lista escolhida ao Phishunt, TweetFeed, Phishing.Database ou GitHub, que hospeda as listas da Datadog. |
+| Baixar listas públicas | Na renovação automática ou no download manual, o aplicativo solicita as listas ao Phishunt, TweetFeed, Phishing.Database e GitHub, que hospeda as listas da Datadog. |
+| Clicar em Atualizar na edição do GitHub | O GitHub recebe uma consulta à última release pública e, se houver uma versão nova, pedidos do manifesto e do EXE ou MSI. O aplicativo verifica os arquivos localmente. A edição da Microsoft Store usa o canal da loja. |
 | Baixar a lista do URLhaus | O aplicativo inclui a chave que você informa em **Fontes e ajustes** no endereço HTTPS da solicitação ao URLhaus. |
 | Abrir a página de um pacote | Mesmo com o OSV desligado, o navegador abre um endereço com o nome e, quando disponível, a versão do pacote. O site de destino pode ser npm, PyPI, Packagist, NuGet, pkg.go.dev ou crates.io. |
 

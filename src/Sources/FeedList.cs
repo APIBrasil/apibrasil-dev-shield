@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
@@ -25,6 +26,24 @@ namespace DevShield
         public static int ByteLimit(FeedSource source)
         {
             return source.Ecosystem() == null ? MaxUrlBytes : DatadogManifest.MaxBytes;
+        }
+
+        internal static byte[] Fingerprint(FileStream stream, FeedSource source, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (stream.Length > ByteLimit(source)) throw new InvalidDataException();
+            using (var hash = SHA256.Create())
+            {
+                var buffer = new byte[64 * 1024];
+                int count;
+                while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    hash.TransformBlock(buffer, 0, count, buffer, 0);
+                }
+                hash.TransformFinalBlock(buffer, 0, 0);
+                return hash.Hash;
+            }
         }
 
         public bool Contains(string url)
@@ -91,7 +110,7 @@ namespace DevShield
             finally { File.Delete(staging); }
         }
 
-        private static FeedList Read(Stream stream, CancellationToken token, FeedSource source, string authKey)
+        internal static FeedList Read(Stream stream, CancellationToken token, FeedSource source, string authKey = null)
         {
             string ecosystem = source.Ecosystem();
             if (ecosystem != null) return new FeedList(DatadogManifest.Read(stream, ecosystem, token));

@@ -14,7 +14,13 @@ O instalador é por usuário. Confira a origem e o hash do arquivo antes de exec
 
 Na edição da Microsoft Store, use o link em **Fontes e ajustes** para ativar ou desativar o Dev Shield na inicialização do Windows. Para usar os comandos de Git e PowerShell dessa edição, mantenha o alias `APIBrasilDevShield.exe` ativo no Windows. Antes de desinstalar ou trocar de edição, confira a quarentena e guarde os relatórios necessários. Consulte a [política de privacidade](https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/docs/privacidade.md).
 
-Para atualizar uma versão anterior, escolha **Sair** no ícone da bandeja e abra o novo MSI na mesma conta do Windows. O instalador foi configurado para substituir a versão anterior e manter a pasta de dados.
+### Atualizar o Dev Shield
+
+Clique em **Atualizar** ao lado de **Fontes e ajustes**. O botão consulta a versão estável mais recente no GitHub. Se houver uma versão mais nova, o Dev Shield confere a assinatura de `DevShield-update.p7m` com o certificado da APIBrasil e compara o SHA-256 do arquivo baixado com o valor assinado. Se a conferência falhar, a instalação não começa.
+
+Conclua a varredura manual, salve os ajustes pendentes e aguarde as transferências manuais antes de atualizar. O programa fecha e reabre após a instalação. O MSI atualiza o aplicativo na sua conta do Windows. O EXE portátil é substituído no local e precisa de permissão de escrita na pasta. O guia do ZIP não é substituído. A pasta de dados, o histórico e os ajustes são mantidos.
+
+Se a versão instalada ainda não tiver o botão, escolha **Sair** no ícone da bandeja e instale o novo MSI ou substitua o EXE pela [versão mais recente](https://github.com/APIBrasil/apibrasil-dev-shield/releases/latest). Na edição MSIX, use a Microsoft Store para atualizar o programa.
 
 Para restaurar arquivos isolados antes da versão 0.4.0, use a versão que fez o isolamento, com a mesma conta do Windows. A quarentena de pacotes da varredura manual usa um registro separado.
 
@@ -150,7 +156,7 @@ Em campos como `token`, `password`, `client_secret` e `APIBRASIL_TOKEN`, o detec
 
 ## Fontes e privacidade
 
-As consultas de rede começam desligadas. O programa mantém a configuração, o histórico e as listas locais em `%LOCALAPPDATA%\APIBrasil\DevShieldData`. Referências já aprovadas usam a proteção de dados do Windows para o usuário atual e contêm caminhos relativos e resumos dos arquivos.
+A renovação das listas começa ligada. As consultas de pacotes ao OSV começam desligadas. O programa mantém a configuração, o histórico e as listas locais em `%LOCALAPPDATA%\APIBrasil\DevShieldData`. Referências já aprovadas usam a proteção de dados do Windows para o usuário atual e contêm caminhos relativos e resumos dos arquivos.
 
 ### CVEs no scanner
 
@@ -174,7 +180,7 @@ A edição cobre declarações diretas com versões numéricas fixas em `package
 
 ### Atualizar as listas de URLs e pacotes
 
-Em **Fontes e ajustes → Listas de URLs e pacotes**, selecione a fonte e clique em **Baixar sem chave**. Aguarde a confirmação e repita para cada lista desejada. Só o URLhaus exige chave. O monitor e o comando `--check` usam todas as listas locais válidas, mesmo com o OSV desligado.
+Em **Fontes e ajustes → Listas de URLs e pacotes**, a opção **Atualizar listas automaticamente a cada 24 horas** vem marcada. O Dev Shield baixa as cinco listas públicas ausentes e, com uma chave válida salva, o URLhaus. O prazo conta separadamente a partir do último download válido de cada fonte. A renovação funciona na bandeja e retoma ao reabrir o aplicativo se o prazo venceu. O monitor e o comando `--check` usam as listas locais mesmo com o OSV desligado. A linha de comando não inicia a renovação.
 
 ![Seis listas disponíveis em Fontes e ajustes, com Datadog npm selecionada e as opções Importar JSON e Baixar sem chave](../media/listas-locais.png)
 
@@ -195,11 +201,13 @@ O scanner compara versões exatas. No PyPI, reconhece grafias equivalentes de no
 
 Somente o URLhaus exige uma [Auth-Key da abuse.ch](https://auth.abuse.ch/) para baixar a lista. O programa inclui a chave no caminho da requisição HTTPS ao URLhaus. Evite compartilhar registros de rede. Clique em **Salvar** para proteger a chave com a conta do Windows. Para esquecê-la, selecione **URLhaus**, apague a chave e salve.
 
-Os downloads são manuais. Ao reabrir os ajustes, a tela destaca a última fonte atualizada com sucesso e informa quais listas estão salvas. Aguarde cinco minutos entre tentativas para a mesma fonte. A importação e o download continuam em segundo plano se você fechar os ajustes. Acompanhe o resultado no rodapé e em **Logs ao vivo**. Uma atualização válida substitui apenas a lista selecionada e o monitor reavalia a pasta assim que estiver livre e ativo. Se a atualização falhar, a lista anterior permanece disponível. **Sair** cancela operações pendentes.
+O Dev Shield preserva listas importadas, arquivos modificados fora do aplicativo e listas antigas sem registro de origem. Para autorizar a renovação de uma delas, baixe a lista manualmente uma vez. Cada download válido registra a data e o SHA-256 em um arquivo `.downloaded`. Desmarcar a opção e clicar em **Salvar** interrompe as renovações automáticas.
+
+Aguarde pelo menos cinco minutos entre tentativas na mesma fonte. Fechar os ajustes mantém as transferências em segundo plano. Acompanhe o resultado no rodapé e em **Logs ao vivo**. O monitor reavalia a pasta quando estiver livre e ativo. Se uma atualização falhar, a lista anterior permanece disponível. **Sair** cancela operações pendentes.
 
 O programa compara localmente o endereço completo, inclusive parâmetros, sem enviar as URLs dos projetos nem visitar os links. Uma correspondência no Phishunt, no TweetFeed ou no Phishing.Database pede **Revisar**. Confirme a origem do link mesmo quando várias fontes o citarem. Se o URLhaus também citar a URL, prevalece **Crítico**. O Dev Shield reúne as fontes em um único alerta por URL, arquivo e pacote.
 
-O rodapé indica listas desatualizadas após 24 horas. A data em **Logs ao vivo** corresponde à alteração do arquivo local e pode diferir da publicação. Para deixar de usar uma fonte, saia do aplicativo e mova somente o arquivo correspondente (`phishunt.txt`, `tweetfeed.txt`, `phishing-database.txt`, `datadog-npm.json`, `datadog-pypi.json` ou `urlhaus.csv`) para fora da pasta de dados. Reabra o Dev Shield.
+O rodapé indica listas desatualizadas após 24 horas. A data em **Logs ao vivo** corresponde à alteração do arquivo local e pode diferir da publicação. Para deixar de usar uma fonte, desligue e salve a renovação automática antes de sair do aplicativo. Mova o arquivo correspondente (`phishunt.txt`, `tweetfeed.txt`, `phishing-database.txt`, `datadog-npm.json`, `datadog-pypi.json` ou `urlhaus.csv`) para fora da pasta de dados. Reabra o Dev Shield. Reativar a renovação permite baixar novamente as listas ausentes.
 
 ## Pré-instalação e Git
 

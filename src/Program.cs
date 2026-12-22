@@ -20,6 +20,13 @@ namespace DevShield
             string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                        "APIBrasil", "DevShieldData");
             var store = new SettingsStore(home);
+            if (args.Length == 2 && args[0] == "--apply-update") return UpdateRunner.Apply(home, args[1]);
+            string updateId = null;
+            if (args.Length == 2 && args[0] == "--finish-update")
+            {
+                updateId = args[1];
+                args = new string[0];
+            }
             if (args.Length != 0 && args[0] != "--tray")
             {
                 if (args[0] == "--check" && args.Length == 2) return Preflight.Run(args[1], store);
@@ -36,6 +43,8 @@ namespace DevShield
                 using (var app = new ShieldContext(store, true))
                 {
                     app.Start(Array.IndexOf(args, "--tray") >= 0, signal);
+                    if (updateId != null) UpdateRunner.Confirm(home, updateId);
+                    if (!WindowsPackage.Current.HasIdentity) ThreadPool.QueueUserWorkItem(delegate { UpdateRunner.Prune(home); });
                     Application.Run(app);
                 }
             }
