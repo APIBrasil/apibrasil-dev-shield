@@ -4,7 +4,7 @@ O Dev Shield monitora os projetos de uma pasta local no Windows. A **Visão gera
 
 ## Instalar e usar
 
-1. No Windows com .NET Framework 4.8 ou superior, [baixe a versão mais recente](https://github.com/jhowbhz/apibrasil-dev-shield/releases/latest). Para instalar, abra o MSI e inicie **APIBrasil Dev Shield** pelo menu Iniciar. Para usar sem instalação, abra `DevShield.exe` diretamente ou extraia o ZIP portátil e execute o programa na pasta extraída.
+1. No Windows com .NET Framework 4.8 ou superior, [baixe a versão mais recente](https://github.com/APIBrasil/apibrasil-dev-shield/releases/latest). Para instalar, abra o MSI e inicie **APIBrasil Dev Shield** pelo menu Iniciar. Para usar sem instalação, abra `DevShield.exe` diretamente ou extraia o ZIP portátil e execute o programa na pasta extraída.
 2. Clique em **Escolher pasta** e selecione uma pasta local com os seus projetos.
 3. Em **Painel → Visão geral**, acompanhe os arquivos recentes durante a leitura inicial. Confira o rodapé para saber a hora da leitura, quais fontes estão disponíveis e se houve arquivos ignorados por erro ou limite.
 4. Selecione um alerta e clique em **Mostrar no Explorador** para abrir a pasta com o arquivo selecionado. Você também pode usar o botão direito na linha ou pressionar **Ctrl+Shift+E** na lista.

@@ -2,7 +2,7 @@
 
 ## Versões com suporte
 
-As correções de segurança entram na versão mais recente do Dev Shield. Antes de relatar um problema, confira se ele ainda ocorre nela. O número da versão atual está no arquivo [VERSION](VERSION).
+As correções de segurança entram na [versão mais recente do Dev Shield](https://github.com/APIBrasil/apibrasil-dev-shield/releases/latest). Antes de relatar um problema, confira se ele ainda ocorre nela.
 
 ## Como relatar uma vulnerabilidade
 
