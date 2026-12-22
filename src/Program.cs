@@ -44,6 +44,7 @@ namespace DevShield
                 {
                     app.Start(Array.IndexOf(args, "--tray") >= 0, signal);
                     if (updateId != null) UpdateRunner.Confirm(home, updateId);
+                    if (!WindowsPackage.Current.HasIdentity) ThreadPool.QueueUserWorkItem(delegate { UpdateRunner.Prune(home); });
                     Application.Run(app);
                 }
             }

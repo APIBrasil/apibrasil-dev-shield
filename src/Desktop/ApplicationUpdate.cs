@@ -13,6 +13,13 @@ namespace DevShield
 
         private bool CanRestart()
         {
+            // A quarentena pode estar restaurando um pacote enquanto o download termina.
+            foreach (Form dialog in Application.OpenForms)
+            {
+                if (!dialog.Modal) continue;
+                View.SetTransfer("Feche a caixa de diálogo e clique em Atualizar novamente.", true);
+                return false;
+            }
             if (scanDialog != null && scanDialog.Scanning)
                 UpdateMessage("Aguarde o fim da varredura em Escanear antes de atualizar.", false);
             else if (preferences != null)

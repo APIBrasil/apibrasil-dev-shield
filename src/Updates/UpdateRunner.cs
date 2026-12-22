@@ -154,7 +154,12 @@ namespace DevShield
                         var bytes = Read(locked, UpdateRelease.MaxPackage);
                         manifest.Validate(bytes, msi);
                         ready.Set();
-                        if (!parent.WaitForExit(WaitSeconds * 1000)) return 1;
+                        if (!parent.WaitForExit(WaitSeconds * 1000))
+                        {
+                            MessageBox.Show("O Dev Shield demorou a fechar. A atualização foi cancelada. Tente novamente.",
+                                "Dev Shield", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return 1;
+                        }
                         started = true;
                         if (!Matches(target, previous)) throw new InvalidDataException();
                         Action restart = () => Restart(target, id, manifest, null);
@@ -189,6 +194,28 @@ namespace DevShield
         internal static bool Matches(string path, string hash)
         {
             return UpdateManifest.Hash(Load(path, UpdateRelease.MaxPackage)) == hash;
+        }
+
+        // Após uma interrupção ou um MSI que exige reinício, pode não haver confirmação de abertura.
+        internal static void Prune(string home)
+        {
+            try
+            {
+                string root = Path.Combine(home, "updates");
+                if (!FolderIndex.IsLocal(root)) return;
+                foreach (var directory in Directory.EnumerateDirectories(root))
+                {
+                    string id = Path.GetFileName(directory);
+                    Guid guid;
+                    if (!Guid.TryParseExact(id, "N", out guid) || !FolderIndex.IsLocal(directory)) continue;
+                    var runner = new FileInfo(Path.Combine(directory, Runner));
+                    if (runner.Exists && runner.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)) Cleanup(home, id);
+                }
+            }
+            catch (Exception error)
+            {
+                if (!LocalSource.Unavailable(error)) throw;
+            }
         }
 
         internal static void Cleanup(string home, string id)

@@ -51,6 +51,7 @@ namespace DevShield
             ValidateSignature();
             Installer();
             Portable();
+            AbandonedUpdate();
             using (var view = new Dashboard())
             {
                 view.Size = view.MinimumSize;
@@ -60,6 +61,28 @@ namespace DevShield
                     if (item != view.UpdateApp)
                         Check.True(!item.Bounds.IntersectsWith(view.UpdateApp.Bounds), "Acesso no tamanho mínimo");
             }
+        }
+
+        private static void AbandonedUpdate()
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "devshield-updates-" + Guid.NewGuid().ToString("N")));
+            try
+            {
+                string folder = root.CreateSubdirectory("updates").FullName;
+                var old = Directory.CreateDirectory(Path.Combine(folder, Guid.NewGuid().ToString("N")));
+                var active = Directory.CreateDirectory(Path.Combine(folder, Guid.NewGuid().ToString("N")));
+                var other = Directory.CreateDirectory(Path.Combine(folder, "test"));
+                foreach (var dir in new[] { old, active, other })
+                {
+                    string runner = Path.Combine(dir.FullName, "DevShield.Update.exe");
+                    File.WriteAllBytes(runner, Binary);
+                    if (dir != active) File.SetLastWriteTimeUtc(runner, DateTime.UtcNow.AddDays(-2));
+                }
+                UpdateRunner.Prune(root.FullName);
+                Check.True(!Directory.Exists(old.FullName) && File.Exists(Path.Combine(active.FullName, "DevShield.Update.exe")) &&
+                    File.Exists(Path.Combine(other.FullName, "DevShield.Update.exe")), "Limpar só as atualizações antigas");
+            }
+            finally { root.Delete(true); }
         }
 
         private static void Installer()
