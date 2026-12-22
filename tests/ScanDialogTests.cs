@@ -25,6 +25,8 @@ namespace DevShield
                     app.View.Scan.PerformClick();
                     var dialog = app.View.OwnedForms.OfType<ScanDialog>().Single();
                     dialog.Opacity = 0;
+                    int notices = 0;
+                    dialog.BackgroundCompleted += result => notices++;
                     Check.True(dialog.Quarantine.Checked && dialog.Pdf.Checked && !dialog.Osv.Checked,
                         "Quarentena e PDF marcados sem ativar consultas externas");
                     Check.True(dialog.Folder.Checked && !dialog.StartScan.Enabled, "Exigir um destino antes de iniciar");
@@ -56,10 +58,14 @@ namespace DevShield
                     dialog.StartScan.PerformClick();
                     WaitUntil(() => dialog.Result != null && dialog.StartScan.Enabled);
                     Check.True(File.Exists(dialog.Result.PdfPath), "Gerar o PDF ao concluir pela interface");
+                    Check.Equal(0, notices, "O resultado visível não precisa de aviso na bandeja");
                     Capture(dialog, "scan-report");
                     dialog.Close();
                 }
                 CancelScan(store, appFolder);
+                BackgroundScan(store, appFolder, false);
+                BackgroundScan(store, appFolder, true);
+                StopHiddenScan(store, appFolder);
                 using (var dialog = new QuarantineDialog(new PackageQuarantine(store.DataDirectory)))
                 {
                     Capture(dialog, "quarantine-empty");
@@ -113,12 +119,88 @@ namespace DevShield
                 dialog.StartScan.PerformClick();
                 WaitUntil(() => waiting.IsSet);
                 Capture(dialog, "scan-reading");
-                dialog.Close();
+                ((Button)dialog.CancelButton).PerformClick();
                 WaitUntil(() => dialog.StartScan.Enabled);
                 Check.True(dialog.Visible && dialog.Result == null && !store.Load().Osv,
-                    "Cancelar pelo X mantém a janela disponível sem alterar a autorização de consultas do monitor");
+                    "Cancelar interrompe a leitura sem alterar a autorização de consultas do monitor");
                 Check.Equal(1, Directory.GetFiles(Path.Combine(store.DataDirectory, "Relatorios"), "*.pdf").Length,
                     "Leitura interrompida não emite relatório");
+            }
+        }
+
+        private static void BackgroundScan(SettingsStore store, DirectoryInfo folder, bool openNotice)
+        {
+            // Controlar a resposta do OSV para fechar e reabrir antes e depois de concluir a mesma leitura.
+            using (var reading = new ManualResetEventSlim())
+            using (var resume = new ManualResetEventSlim())
+            using (var app = new ShieldContext(store, false, (items, token) => {
+                reading.Set();
+                if (!resume.Wait(8000, token)) throw new TimeoutException();
+                return items.ToDictionary(p => p.Key, p => new string[0]);
+            }))
+            {
+                app.View.Opacity = 0;
+                app.View.ShowInTaskbar = false;
+                app.View.Show();
+                app.View.Scan.PerformClick();
+                var dialog = app.View.OwnedForms.OfType<ScanDialog>().Single();
+                dialog.Opacity = 0;
+                int notices = 0;
+                dialog.BackgroundCompleted += result => notices++;
+                dialog.FolderPath.Text = folder.FullName;
+                dialog.Osv.Checked = true;
+                dialog.StartScan.PerformClick();
+                WaitUntil(() => reading.IsSet);
+                try
+                {
+                    dialog.Close();
+                    Check.True(!dialog.Visible && !dialog.IsDisposed && !dialog.StartScan.Enabled,
+                        "O X deve ocultar a janela sem interromper a varredura");
+                    app.View.Scan.PerformClick();
+                    Check.True(dialog.Visible && !dialog.StartScan.Enabled &&
+                        app.View.OwnedForms.OfType<ScanDialog>().Single() == dialog,
+                        "Escanear reabre a mesma leitura ainda em andamento");
+                    dialog.Close();
+                }
+                finally { resume.Set(); }
+                WaitUntil(() => dialog.StartScan.Enabled);
+                Check.True(!dialog.Visible && dialog.Result != null && File.Exists(dialog.Result.PdfPath),
+                    "Terminar em segundo plano mantém o resultado e o PDF sem roubar foco");
+                Check.Equal(1, notices, "Avisar uma única vez quando o resultado estiver disponível");
+                var completed = dialog.Result;
+                if (openNotice) app.OpenTrayNotice();
+                else app.View.Scan.PerformClick();
+                Check.True(dialog.Visible && dialog.Result == completed &&
+                    dialog.Controls.OfType<ScanResultsPanel>().Single().Visible,
+                    "Reabrir depois da conclusão mostra o resultado preservado");
+                dialog.Close();
+                Check.True(dialog.IsDisposed, "O X volta a fechar a janela depois da varredura");
+            }
+        }
+
+        private static void StopHiddenScan(SettingsStore store, DirectoryInfo folder)
+        {
+            using (var reading = new ManualResetEventSlim())
+            using (var dialog = new ScanDialog(new Settings { Folder = folder.FullName, Osv = true }, store,
+                options => new ManualScan(options, store, (items, token) => {
+                    reading.Set();
+                    token.WaitHandle.WaitOne(8000);
+                    token.ThrowIfCancellationRequested();
+                    throw new TimeoutException();
+                })))
+            {
+                int notices = 0;
+                dialog.BackgroundCompleted += result => notices++;
+                dialog.Opacity = 0;
+                dialog.Show();
+                dialog.StartScan.PerformClick();
+                WaitUntil(() => reading.IsSet);
+                dialog.Close();
+                var stopping = dialog.StopAsync();
+                WaitUntil(() => stopping.IsCompleted);
+                stopping.GetAwaiter().GetResult();
+                Check.True(dialog.Result == null && notices == 0 && !dialog.Visible,
+                    "Sair pelo menu da bandeja encerra a leitura oculta sem aviso de conclusão");
             }
         }
 

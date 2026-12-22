@@ -61,6 +61,8 @@ Fechar a janela mantém o monitor na bandeja. Antes de atualizar, escolha **Sair
 
 Clique em **Escanear** no painel ou na bandeja. Escolha **Pasta**, **Unidade de disco** ou **PC completo** e clique em **Iniciar**. O Dev Shield lê os arquivos de projeto compatíveis nas unidades locais selecionadas sem trocar a pasta monitorada.
 
+Durante a leitura, clique no **X** para continuar em segundo plano. Abra **Escanear** de novo para acompanhar o progresso. Se a janela estiver oculta ao terminar, o Dev Shield envia um aviso pela bandeja do Windows. Clique no aviso ou em **Escanear** para ver o resultado. Para interromper a leitura, use **Cancelar**.
+
 **Quarentena automática** e **relatório em PDF** vêm marcados. Para identificar malware e consultar CVEs, confira a opção do OSV nessa janela. A quarentena automática só move pacotes npm instalados com aviso de malware confirmado pelo OSV. CVEs e suspeitas ficam para revisão.
 
 Use **Abrir PDF** no resultado ou **Escanear → Quarentena** para restaurar um pacote. [Veja como funcionam a cobertura, a restauração e os relatórios](docs/guia/README.md#varredura-manual).
@@ -86,6 +88,8 @@ Use **Abrir PDF** no resultado ou **Escanear → Quarentena** para restaurar um 
 | **Docker** | Portas expostas, privilégios excessivos, acesso ao host e cópia de arquivos sensíveis. |
 
 ## Fontes e privacidade
+
+Consulte a [política de privacidade do Dev Shield](docs/privacidade.md) para conhecer os dados locais, as consultas opcionais e as formas de apagar os registros.
 
 As consultas externas começam desligadas. A análise local funciona sem enviar o código do projeto. Em [Fontes e ajustes](docs/media/listas-locais.png), escolha quais dados externos usar.
 
@@ -129,6 +133,8 @@ No Windows com .NET Framework 4.8 e PowerShell 5.1 ou 7, execute na raiz do repo
 O script executa os testes e gera o executável, o MSI e o ZIP portátil em `dist`. A versão avança após a validação dos dois pacotes. Para testar e gerar apenas o executável, use `.\build.ps1 -SkipMsi`.
 
 A cada push na `stable`, o [GitHub Actions](https://github.com/APIBrasil/apibrasil-dev-shield/actions/workflows/release-windows.yml) compila o commit no Windows e publica os três downloads se os testes passarem. O fluxo incrementa o último número da maior versão entre `VERSION` e as tags `vX.Y.Z`. Ele cria a tag no commit enviado, sem gravar outro commit na `stable`.
+
+Depois da release, o fluxo valida também o [pacote MSIX para a Microsoft Store](docs/microsoft-store/README.md). O envio para certificação é uma etapa separada.
 
 ### Verificar um projeto antes de instalar pacotes
 

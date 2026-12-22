@@ -12,6 +12,8 @@ O Dev Shield monitora os projetos de uma pasta local no Windows. A **Visão gera
 
 O instalador é por usuário. Confira a origem e o hash do arquivo antes de executá-lo.
 
+Na edição da Microsoft Store, use o link em **Fontes e ajustes** para ativar ou desativar o Dev Shield na inicialização do Windows. Para usar os comandos de Git e PowerShell dessa edição, mantenha o alias `APIBrasilDevShield.exe` ativo no Windows. Antes de desinstalar ou trocar de edição, confira a quarentena e guarde os relatórios necessários. Consulte a [política de privacidade](https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/docs/privacidade.md).
+
 Para atualizar uma versão anterior, escolha **Sair** no ícone da bandeja e abra o novo MSI na mesma conta do Windows. O instalador foi configurado para substituir a versão anterior e manter a pasta de dados.
 
 Para restaurar arquivos isolados antes da versão 0.4.0, use a versão que fez o isolamento, com a mesma conta do Windows. A quarentena de pacotes da varredura manual usa um registro separado.
@@ -35,7 +37,15 @@ Abra **Escanear** pelo painel ou pelo menu da bandeja. A varredura funciona mesm
 1. Escolha **Pasta** para digitar o caminho local ou usar **Procurar**, **Unidade de disco** para selecionar uma unidade ou **PC completo** para incluir todas as unidades locais fixas e removíveis disponíveis na lista. A varredura ignora unidades de rede, links e junções.
 2. Confira **Consultar CVEs e malware no OSV**. A opção começa com a preferência do monitor. Uma alteração nesta janela vale só para a varredura manual. O OSV recebe nome, versão e ecossistema, inclusive de pacotes privados. Com a consulta desligada, o Dev Shield usa as regras e listas locais e mantém os pacotes no lugar.
 3. **Enviar malware para a quarentena automaticamente** e **Gerar relatório em PDF ao concluir** vêm marcados. Desmarque qualquer um deles se quiser.
-4. Clique em **Iniciar**. Você pode cancelar durante a leitura, antes de mover pacotes ou gravar o relatório. Aguarde a conclusão para conferir os resultados. Selecione um alerta para ver os detalhes.
+4. Clique em **Iniciar**. Ao terminar, selecione um alerta para ver os detalhes.
+
+### Continuar em segundo plano
+
+Durante a varredura, o **X** oculta a janela. O Dev Shield continua trabalhando com as opções escolhidas, inclusive a quarentena e o PDF. Abra **Escanear** no painel ou na bandeja para voltar à mesma leitura.
+
+Se a janela estiver oculta ao terminar, o Dev Shield envia um aviso pela bandeja. Clique nele para ver o resultado. Se o Windows silenciar o aviso, clique em **Escanear**. O resultado fica disponível até você fechar a janela de resultados, iniciar outra varredura ou sair do aplicativo.
+
+Use **Cancelar** para interromper a leitura antes da quarentena e da gravação do relatório. **Sair** na bandeja encerra o programa. Se a finalização já começou, o Dev Shield aguarda as ações em andamento.
 
 O escopo muda onde o Dev Shield procura arquivos de projeto compatíveis. A varredura não analisa todos os formatos de arquivo do Windows nem substitui um antivírus. A leitura manual usa lotes, mantém o limite de 8 MiB por arquivo de texto e indica cobertura parcial quando faltam permissões, fontes ou leituras. Uma pasta com 60 mil arquivos relevantes pode ter as relações entre arquivos divididas entre lotes. A varredura não compara a referência salva do monitor nem inclui extensões fora do destino.
 
