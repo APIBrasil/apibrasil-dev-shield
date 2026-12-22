@@ -56,10 +56,18 @@ namespace DevShield
             {
                 view.Size = view.MinimumSize;
                 Check.Equal("Atualizar", view.UpdateApp.Text, "Ação do programa no painel");
-                Check.True(view.UpdateApp.Right < view.Options.Left, "Separar atualização dos ajustes");
-                foreach (System.Windows.Forms.Control item in view.UpdateApp.Parent.Controls)
-                    if (item != view.UpdateApp)
-                        Check.True(!item.Bounds.IntersectsWith(view.UpdateApp.Bounds), "Acesso no tamanho mínimo");
+                var header = view.UpdateApp.Parent;
+                foreach (int width in new[] { header.Width, 1008, 960, 1200 })
+                {
+                    header.Width = width;
+                    Check.True(view.UpdateApp.Right < view.Options.Left && view.Options.Right <= header.ClientSize.Width,
+                        "Manter as ações no cabeçalho de " + header.Width);
+                    foreach (System.Windows.Forms.Control item in header.Controls)
+                        if (item != view.UpdateApp)
+                            Check.True(!item.Bounds.IntersectsWith(view.UpdateApp.Bounds),
+                                "Sobreposição em " + header.Width + " com " + item.Text + " " + item.Bounds +
+                                " e Atualizar " + view.UpdateApp.Bounds);
+                }
             }
         }
 
