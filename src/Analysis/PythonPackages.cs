@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace DevShield
@@ -14,9 +15,10 @@ namespace DevShield
             @"\A([a-z0-9._-]+)\s*(?:\[[a-z0-9.,_ \t-]+\]\s*)?===?\s*([^\s;]+)" +
             @"(?:\s*;|\s+--hash(?:=|\s)|\s+#|\s*\z)");
         private static readonly Regex Version = FileScan.Pattern(
-            @"\Av?(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:[._-]?(?:a|b|c|rc|alpha|beta|pre|preview)[._-]?[0-9]*)?" +
-            @"(?:-[0-9]+|[._-]?(?:post|rev|r)[._-]?[0-9]*)?(?:[._-]?dev[._-]?[0-9]*)?" +
-            @"(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?\z");
+            @"\Av?(?:(?<epoch>[0-9]+)!)?(?<release>[0-9]+(?:\.[0-9]+)*)" +
+            @"(?:[._-]?(?<pre>alpha|beta|preview|pre|rc|a|b|c)[._-]?(?<preN>[0-9]*))?" +
+            @"(?:-(?<postN>[0-9]+)|[._-]?(?:post|rev|r)[._-]?(?<postN>[0-9]*))?" +
+            @"(?:[._-]?dev[._-]?(?<devN>[0-9]*))?(?:\+(?<local>[a-z0-9]+(?:[._-][a-z0-9]+)*))?\z");
         private static readonly Regex Continuation = FileScan.Pattern(@"\\\r?\n");
         private static readonly Regex Reference = FileScan.Pattern(
             @"\A(?:-[rce]|--(?:requirement|constraint|editable)(?:=|\s))");
@@ -99,12 +101,54 @@ namespace DevShield
                     "Confirme se o ambiente e o pacote que a criou são confiáveis.", ""));
         }
 
-        private static Package Resolve(string name, string version)
+        internal static Package Resolve(string name, string version)
         {
             if (String.IsNullOrEmpty(name) || name.Length > MaxName || !Name.IsMatch(name)) return null;
             if (String.IsNullOrEmpty(version) || version.Length > MaxVersion || !Version.IsMatch(version))
                 return null;
-            return new Package("PyPI", Separators.Replace(name.ToLowerInvariant(), "-"), version);
+            return new Package("PyPI", NormalizeName(name), version);
+        }
+
+        internal static string NormalizeName(string name)
+        {
+            return Separators.Replace(name.ToLowerInvariant(), "-");
+        }
+
+        // A identidade PEP 440 vale para a comparação exata; o inventário conserva a grafia publicada.
+        internal static string VersionKey(string version)
+        {
+            if (String.IsNullOrEmpty(version) || version.Any(ch => ch > 127)) return version;
+            var match = Version.Match(version);
+            if (!match.Success) return version;
+
+            var fields = match.Groups;
+            string epoch = Number(fields["epoch"].Value);
+            var release = fields["release"].Value.Split('.').Select(Number).ToArray();
+            int count = release.Length;
+            while (count > 1 && release[count - 1] == "0") count--;
+            string key = (epoch == "0" ? "" : epoch + "!") + String.Join(".", release, 0, count);
+            if (fields["pre"].Success)
+            {
+                string label = fields["pre"].Value.ToLowerInvariant();
+                if (label == "alpha") label = "a";
+                else if (label == "beta") label = "b";
+                else if (label == "c" || label == "pre" || label == "preview") label = "rc";
+                key += label + Number(fields["preN"].Value);
+            }
+            if (fields["postN"].Success) key += ".post" + Number(fields["postN"].Value);
+            if (fields["devN"].Success) key += ".dev" + Number(fields["devN"].Value);
+            if (fields["local"].Success)
+            {
+                var segments = fields["local"].Value.ToLowerInvariant().Split('.', '-', '_');
+                key += "+" + String.Join(".", segments.Select(s => s.All(Char.IsDigit) ? Number(s) : s));
+            }
+            return key;
+        }
+
+        private static string Number(string digits)
+        {
+            var value = digits.TrimStart('0');
+            return value.Length == 0 ? "0" : value;
         }
     }
 }

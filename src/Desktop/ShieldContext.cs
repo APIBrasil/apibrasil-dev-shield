@@ -1,21 +1,30 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace DevShield
 {
-    internal sealed class ShieldContext : ApplicationContext
+    internal sealed partial class ShieldContext : ApplicationContext
     {
         private readonly SettingsStore store;
+        private readonly HistoryRecorder history;
         private readonly Func<IEnumerable<Package>, CancellationToken, Dictionary<string,string[]>> query;
-        private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 500 };
+        private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 250 };
         private readonly NotifyIcon tray;
         private readonly ToolStripItem pauseItem;
+        private readonly FeedUpdater updater;
+        private readonly HttpClient http;
+        internal Func<string, bool> ConfirmRepair { get; set; }
+        private Preferences preferences;
+        private ScanDialog scanDialog;
+        private bool refreshList;
         private Settings settings;
         private FolderChanges changes;
+        private FolderChanges extensionChanges;
         private Inspection inspection;
         private AlertChanges notices = new AlertChanges();
         private CancellationTokenSource pending;
@@ -29,32 +38,51 @@ namespace DevShield
         internal event Action<int> NewAlerts;
 
         public ShieldContext(SettingsStore store, bool enableTray,
-            Func<IEnumerable<Package>, CancellationToken, Dictionary<string,string[]>> query = null)
+            Func<IEnumerable<Package>, CancellationToken, Dictionary<string,string[]>> query = null, FeedUpdater feed = null,
+            HttpClient http = null)
         {
             this.store = store;
-            this.query = query ?? new OsvClient().Query;
+            this.query = query;
+            this.http = http;
+            ConfirmRepair = text => MessageBox.Show(View, text, "Reparar dependência", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
             settings = store.Load();
+            history = new HistoryRecorder(store.History, settings.Folder);
+            View.Journal.Recorded += history.Add;
+            View.HistoryStore = store.History;
+            updater = feed ?? new FeedUpdater(store);
+            updater.Changed += TransferChanged;
             // O Windows precisa criar a janela antes de receber o primeiro resultado em segundo plano.
             var handle = View.Handle;
             View.Choose.Click += (s,e) => ChooseFolder();
             View.Pause.Click += (s,e) => TogglePause();
             View.Rescan.Click += (s,e) => { if (!Busy && !Paused) Scan(null); };
+            View.Scan.Click += (s,e) => OpenScan();
             View.Options.Click += (s,e) => ChangeOptions();
+            View.AreaAction.Click += (s,e) => RunAreaAction();
+            View.Repair.Click += (s,e) => RepairSelected();
             View.FormClosing += OnClosing;
             if (enableTray)
             {
-                var menu = new ContextMenuStrip();
+                var menu = new ShieldMenu { AccessibleName = "APIBrasil Dev Shield" };
                 menu.Items.Add("Abrir Dev Shield", null, (s,e) => Open());
+                menu.Items.Add("Escanear", null, (s,e) => { Open(); OpenScan(); });
+                menu.Items.Add("Logs ao vivo", null, (s,e) => { Open(); View.OpenLogs(); });
+                menu.Items.Add("Histórico", null, (s,e) => { Open(); View.OpenHistory(); });
+                menu.Items.Add(new ToolStripSeparator());
                 pauseItem = menu.Items.Add("Pausar", null, (s,e) => TogglePause());
                 pauseItem.Enabled = false;
-                menu.Items.Add("Sair", null, (s,e) => ExitThread());
+                menu.Items.Add("Sair", null, async (s,e) => {
+                    if (scanDialog != null) await scanDialog.StopAsync();
+                    if (!closed) ExitThread();
+                });
                 tray = new NotifyIcon { Icon = View.Icon, Text = "APIBrasil Dev Shield",
                                         ContextMenuStrip = menu, Visible = true };
                 tray.DoubleClick += (s,e) => Open();
-                tray.BalloonTipClicked += (s,e) => Open();
+                tray.BalloonTipClicked += (s,e) => { Open(); View.OpenNotification(); };
                 NewAlerts += added => tray.ShowBalloonTip(5000, "APIBrasil Dev Shield",
-                    added == 1 ? "Novo alerta de dependência. Abra o painel para revisar." :
-                    added + " novos alertas de dependências. Abra o painel para revisar.", ToolTipIcon.Warning);
+                    added == 1 ? "Novo alerta. Abra o painel para revisar." :
+                    added + " novos alertas. Abra o painel para revisar.", ToolTipIcon.Warning);
             }
             timer.Tick += (s,e) => Tick();
             timer.Start();
@@ -63,9 +91,9 @@ namespace DevShield
         public void Start(bool hidden, EventWaitHandle activation)
         {
             signal = activation;
-            if (!hidden || String.IsNullOrEmpty(settings.Folder)) Open();
             if (!String.IsNullOrEmpty(settings.Folder)) Begin();
             else ShowSourceState();
+            if (!hidden || String.IsNullOrEmpty(settings.Folder)) Open();
             if (store.ReadError)
                 View.Notice("Não foi possível ler as preferências. As consultas externas estão desligadas.");
         }
@@ -84,10 +112,23 @@ namespace DevShield
             if (args.CloseReason == CloseReason.UserClosing && tray != null)
             {
                 args.Cancel = true;
+                if (preferences != null) preferences.Close();
+                if (scanDialog != null) scanDialog.Hide();
                 View.Hide();
                 return;
             }
             ExitThread();
+        }
+
+        private void OpenScan()
+        {
+            if (scanDialog == null)
+            {
+                scanDialog = new ScanDialog(settings, store, options => new ManualScan(options, store, query, http));
+                scanDialog.FormClosed += (s,e) => scanDialog = null;
+            }
+            if (!scanDialog.Visible) scanDialog.Show(View);
+            scanDialog.Activate();
         }
 
         private void ChooseFolder()
@@ -108,23 +149,39 @@ namespace DevShield
         internal void Monitor(string folder)
         {
             if (!FolderIndex.IsLocal(folder)) throw new IOException();
-            var candidate = new Settings { Folder = folder, Key = settings.Key, Osv = settings.Osv };
+            var candidate = settings.Copy();
+            candidate.Folder = folder;
             store.Save(candidate);
             settings = candidate;
             notices = new AlertChanges();
-            Begin();
+            Begin(true);
+            View.OpenAlerts();
+            View.Areas.SelectedIndex = 0;
         }
 
-        private void Begin()
+        private void Begin(bool newFolder = false)
         {
             Stop();
+            if (newFolder) View.Logs.ResetFolder();
             Paused = false;
-            View.BeginFolder();
+            if (newFolder || View.Current == null)
+            {
+                var saved = store.History.LatestDashboard(settings.Folder);
+                View.BeginFolder(saved);
+                if (saved != null && saved.Dashboard != null) notices.Update(saved.Dashboard);
+            }
             ShowSourceState();
             try
             {
-                inspection = new Inspection(settings, store, query);
+                inspection = new Inspection(settings, store, query, View.Journal.BeginScan(), http);
+                inspection.EnableCache();
                 changes = new FolderChanges(settings.Folder);
+                if (settings.WatchExtensions && FolderIndex.IsLocal(ExtensionIndex.DirectoryPath))
+                {
+                    try { extensionChanges = new FolderChanges(ExtensionIndex.DirectoryPath); }
+                    catch (IOException) { /* A leitura periódica ainda cobre a pasta. */ }
+                    catch (UnauthorizedAccessException) { /* O painel indica a cobertura da leitura. */ }
+                }
                 Scan(null);
             }
             catch (Exception) { Unavailable(); }
@@ -135,6 +192,7 @@ namespace DevShield
             Stop();
             Paused = true;
             State("Pasta indisponível");
+            View.Journal.Write("Atenção", "", "Pasta indisponível. Monitoramento pausado.");
             View.Notice("Confira o acesso à pasta e clique em Retomar, ou escolha outra pasta.");
             if (tray != null && !View.Visible)
                 tray.ShowBalloonTip(4000, "Monitoramento pausado", "Confira o acesso à pasta.", ToolTipIcon.Warning);
@@ -143,10 +201,11 @@ namespace DevShield
         internal void TogglePause()
         {
             if (String.IsNullOrEmpty(settings.Folder)) return;
-            if (Paused) { Begin(); return; }
+            if (Paused) { View.Journal.Write("Monitor", "", "Monitoramento retomado"); Begin(); return; }
             Stop();
             Paused = true;
             State("Pausado");
+            View.Journal.Write("Monitor", "", "Monitoramento pausado");
             View.Notice("Monitoramento pausado. Ao retomar, o aplicativo verifica toda a pasta.");
         }
 
@@ -162,28 +221,48 @@ namespace DevShield
         private void Tick()
         {
             if (signal != null && signal.WaitOne(0)) Open();
-            if (closed || Busy || Paused || changes == null) return;
+            if (closed) return;
+            if (View.Visible && View.LogsOpen && View.WindowState != FormWindowState.Minimized)
+                View.Logs.RefreshEntries();
+            if (Busy && inspection != null && View.Visible && View.WindowState != FormWindowState.Minimized)
+                View.ShowProgress(inspection.Progress.Read());
+            if (Busy || Paused || changes == null) return;
             string[] batch;
-            if (DateTime.UtcNow >= nextScan) Scan(null);
+            if (DateTime.UtcNow >= nextScan || (extensionChanges != null && extensionChanges.TryTake(out batch))) Scan(null);
             else if (changes.TryTake(out batch)) Scan(batch);
+            else if (refreshList) Scan(new string[0]);
         }
 
         private async void Scan(string[] batch)
         {
             if (Busy || inspection == null) return;
             var worker = inspection;
+            if (refreshList) { worker.InvalidateList(); refreshList = false; }
+            var scanAlerts = batch == null ? new AlertChanges() : null;
+            history.Begin(settings.Folder, batch == null ? "Completa" : batch.Length == 0 ? "Reavaliação" : "Alterações");
+            View.Journal.Write("Monitor", "", batch == null ? "Varredura completa iniciada" :
+                batch.Length == 0 ? "Conferindo as listas locais atualizadas" : "Verificando alterações na pasta");
             var source = new CancellationTokenSource();
             pending = source;
             State("Verificando…");
+            View.StartingScan(batch == null);
             try
             {
                 var progress = new Progress<Snapshot>(local => {
-                    if (!closed && pending == source) Present(local);
+                    if (!closed && pending == source) Present(local, scanAlerts, true);
                 });
-                var completed = await Task.Run(() => worker.Run(batch, source.Token, ((IProgress<Snapshot>)progress).Report));
+                var completed = await Task.Run(() => worker.RunTracked(batch, source.Token, ((IProgress<Snapshot>)progress).Report));
                 if (closed || pending != source) return;
-                Present(completed);
+                Present(completed, scanAlerts);
+                int total = completed.Result.Alerts.Count;
+                int files = completed.Result.FileCount;
+                View.Journal.Write("Monitor", "", "Varredura concluída · " + files +
+                    (files == 1 ? " arquivo · " : " arquivos · ") + total + (total == 1 ? " alerta" : " alertas") +
+                    (completed.Result.Incomplete > 0 ? " · leituras incompletas" : ""));
                 if (batch == null) nextScan = DateTime.UtcNow.AddMinutes(15);
+                bool saved = await history.Finish(completed, saveDashboard: true);
+                if (!closed && pending == source && !saved)
+                    View.Notice("Verificação concluída. Não foi possível gravar o histórico local.");
             }
             catch (OperationCanceledException) { /* A pasta ou o estado do monitor mudou. */ }
             catch (Exception)
@@ -197,52 +276,88 @@ namespace DevShield
             }
         }
 
-        private void Present(Snapshot snapshot)
+        private void Present(Snapshot snapshot, AlertChanges scanAlerts, bool preview = false)
         {
-            View.Display(snapshot.Result, snapshot.OsvStatus, snapshot.UrlStatus, DateTime.Now);
-            int added = notices.Update(snapshot.Result);
+            // Preservar a seleção e a posição da última lista de CVEs enquanto as fontes respondem.
+            if (preview && View.Current != null && View.Current.Alerts.Exists(a => a.FromOsv))
+                View.SetSources(snapshot.OsvStatus + " · Exibindo a leitura anterior", snapshot.UrlStatus);
+            else View.Display(snapshot.Result, snapshot.OsvStatus, snapshot.UrlStatus, DateTime.Now, snapshot.UsingPrevious);
+            // Em uma verificação completa o relatório volta a incluir os alertas ainda presentes.
+            Action<Alert> report = alert => View.Journal.WriteAlert(alert, snapshot.UsingPrevious);
+            if (scanAlerts != null) scanAlerts.Update(snapshot.Result, report, preview);
+            int added = notices.Update(snapshot.Result, scanAlerts == null ? report : null, preview);
             if (added > 0 && NewAlerts != null) NewAlerts(added);
+        }
+
+        private void TransferChanged(string status, bool updated)
+        {
+            if (closed) return;
+            bool failed = !updater.Busy && !updated;
+            View.SetTransfer(status, failed);
+            View.Journal.Write(failed ? "Atenção" : updater.Source.Label(), "", status);
+            if (!updated) return;
+            refreshList = true;
+            if (Paused || inspection == null) ShowSourceState();
         }
 
         private void ChangeOptions()
         {
+            if (preferences != null) { preferences.Activate(); return; }
             bool previouslyEnabled;
             try { previouslyEnabled = Startup.Enabled(); }
             catch (Exception) { previouslyEnabled = false; }
-            using (var dialog = new Preferences(store, settings, previouslyEnabled))
+            preferences = new Preferences(updater, settings, previouslyEnabled);
+            preferences.Saving += () => SavePreferences(previouslyEnabled);
+            preferences.FormClosed += (s,e) => preferences = null;
+            preferences.Show(View);
+        }
+
+        private bool SavePreferences(bool previouslyEnabled)
+        {
+            var updated = settings.Copy();
+            updated.Key = preferences.AuthKey;
+            updated.Osv = preferences.Osv;
+            updated.WatchExtensions = preferences.WatchExtensions;
+            try { store.Save(updated); }
+            catch (Exception)
             {
-                bool refresh = false;
-                if (dialog.ShowDialog(View) == DialogResult.OK)
-                {
-                    try
-                    {
-                        store.Save(dialog.Updated);
-                        settings = dialog.Updated;
-                        refresh = true;
-                        if (previouslyEnabled != dialog.AutoStart) Startup.Update(dialog.AutoStart);
-                    }
-                    catch (Exception)
-                    {
-                        MessageBox.Show(View, refresh ? "Preferências salvas. O Windows recusou a mudança na inicialização." :
-                            "Não foi possível salvar as preferências.", "Dev Shield");
-                    }
-                }
-                if (!refresh && !dialog.ListChanged) return;
+                MessageBox.Show(preferences, "Não foi possível salvar as preferências.", "Dev Shield");
+                return false;
+            }
+            bool restart = updated.Osv != settings.Osv || updated.WatchExtensions != settings.WatchExtensions;
+            settings = updated;
+            if (restart)
+            {
                 if (Paused || String.IsNullOrEmpty(settings.Folder)) ShowSourceState();
                 else Begin();
             }
+            try
+            {
+                if (previouslyEnabled != preferences.AutoStart) Startup.Update(preferences.AutoStart);
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(preferences, "Preferências salvas. O Windows recusou a mudança na inicialização.", "Dev Shield");
+            }
+            return true;
         }
 
         private void ShowSourceState()
         {
-            View.SetSources(settings.Osv ? "OSV ativado" : "OSV desativado",
-                File.Exists(store.ListPath) ? "URLhaus com lista local" : "URLhaus sem lista");
+            var available = new List<string>();
+            foreach (var source in FeedCatalog.All)
+                if (File.Exists(store.PathFor(source))) available.Add(source.Label());
+            View.SetSources(settings.Osv ? "OSV · GitHub Advisory · CISA KEV ativados" : "OSV desativado",
+                available.Count == 0 ? "Sem listas locais" : "Listas locais de " + String.Join(", ", available));
         }
 
         private void Stop()
         {
+            View.Journal.EndScan();
+            history.Finish(null);
             if (pending != null) { pending.Cancel(); pending = null; }
             if (changes != null) { changes.Dispose(); changes = null; }
+            if (extensionChanges != null) { extensionChanges.Dispose(); extensionChanges = null; }
             inspection = null;
         }
 
@@ -252,7 +367,13 @@ namespace DevShield
             {
                 closed = true;
                 timer.Dispose();
+                if (preferences != null) preferences.Dispose();
+                if (scanDialog != null) scanDialog.Dispose();
+                updater.Changed -= TransferChanged;
+                updater.Dispose();
                 Stop();
+                View.Journal.Recorded -= history.Add;
+                store.History.Flush();
                 if (tray != null)
                 {
                     tray.Visible = false;

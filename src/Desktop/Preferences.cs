@@ -1,124 +1,159 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace DevShield
 {
     internal sealed class Preferences : Form
     {
-        private readonly CheckBox startup, osv;
+        private readonly CheckBox startup, osv, extensions;
         private readonly TextBox key;
-        private readonly Label note;
-        private readonly Button import, download, save, cancel;
-        private readonly SettingsStore store;
-        private readonly Settings original;
-        private CancellationTokenSource transfer;
-        public Settings Updated { get; private set; }
+        private readonly Label note, keyLabel, description;
+        private readonly RadioButton[] choices = new RadioButton[FeedCatalog.All.Length];
+        private FeedSource selected;
+        private readonly Button import;
+        private readonly FeedUpdater updater;
+        internal readonly Button Download;
         public bool AutoStart { get { return startup.Checked; } }
-        public bool ListChanged { get; private set; }
+        public bool WatchExtensions { get { return extensions.Checked; } }
+        public bool Osv { get { return osv.Checked; } }
+        public string AuthKey { get { return key.Text.Trim(); } }
+        public event Func<bool> Saving;
 
-        public Preferences(SettingsStore store, Settings original, bool autoStart)
+        public Preferences(FeedUpdater updater, Settings original, bool autoStart)
         {
-            this.store = store;
-            this.original = original;
+            this.updater = updater;
             SuspendLayout();
-            Theme.Setup(this, "Fontes e ajustes", 644, 556);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MinimizeBox = MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
-            Theme.TextAt(this, "Fontes e ajustes", 23, 15, 590, 48, 18, Theme.Ink, true);
-            startup = Toggle("Iniciar na bandeja quando eu entrar no Windows", 72, autoStart);
-            osv = Toggle("Consultar versões de pacotes no OSV", 124, original.Osv);
-            Theme.TextAt(this, "Ao ativar, você envia ao OSV nomes, versões e ecossistemas, inclusive de pacotes privados. O código e os caminhos ficam neste computador.",
-                45, 155, 558, 59, 10, Theme.Muted);
-            Theme.TextAt(this, "Lista de URLs do URLhaus", 23, 228, 593, 32, 12, Theme.Ink, true);
-            Theme.TextAt(this, "Importe um TXT ou CSV, ou informe sua Auth-Key para baixar a lista recente. A comparação acontece neste computador. A chave é salva com proteção do Windows.",
-                24, 266, 595, 60, 10, Theme.Muted);
-            key = Theme.Place(this, new TextBox { UseSystemPasswordChar = true, MaxLength = 256,
-                AccessibleName = "Auth-Key do URLhaus", Text = original.Key ?? "", Font = Theme.Face(12, false)
-            }, 27, 337, 580, 34);
-            import = Theme.ButtonAt(this, "Importar lista", 27, 380, 174);
-            download = Theme.ButtonAt(this, "Baixar com chave", 214, 380, 198);
-            note = Theme.TextAt(this, "A importação ou o download substitui a lista local imediatamente.", 24, 423, 592, 57, 10, Theme.Muted);
-            cancel = Theme.ButtonAt(this, "Cancelar", 331, 494, 126);
-            save = Theme.ButtonAt(this, "Salvar", 469, 494, 140, true);
-            CancelButton = cancel;
+            var body = new DialogBody(this, "Fontes e ajustes", "\uE713", 704, columns: 2);
+            startup = Toggle(body, "Iniciar na bandeja quando eu entrar no Windows", autoStart);
+            extensions = Toggle(body, @"Incluir extensões locais de %USERPROFILE%\.vscode\extensions", original.WatchExtensions);
+            osv = Toggle(body, "Verificar CVEs com OSV, GitHub Advisory e CISA KEV", original.Osv);
+            osv.AccessibleDescription = "O OSV recebe nome, versão e ecossistema, inclusive de pacotes privados. " +
+                "O GitHub recebe IDs públicos e fornece a lista da CISA.";
+            body.Paragraph(osv.AccessibleDescription, 0, 32);
+            body.Section("Listas de URLs e pacotes", true);
+            body.Paragraph("Escolha uma lista para atualizar. O monitor usa todas as listas salvas neste computador.");
+            for (int i = 0; i < choices.Length; i++)
+            {
+                var source = FeedCatalog.All[i];
+                var choice = body.Row(new DialogRadioButton {
+                    Text = source.Label(), Font = Theme.Face(10.5f, true), ForeColor = Theme.Ink,
+                    Cursor = Cursors.Hand, Height = 34
+                }, i < body.ColumnCount ? 8 : 2, column: i % body.ColumnCount);
+                choices[i] = choice;
+                choice.CheckedChanged += (s,e) => { if (choice.Checked) SelectSource(source); };
+            }
+            keyLabel = body.Paragraph("Auth-Key do URLhaus", 8);
+            keyLabel.ForeColor = Theme.Body;
+            key = DialogFields.Input(body, keyLabel.Text, original.Key, 0, 0, body.Width, hint: "Cole a chave do URLhaus");
+            body.Row(key.Parent, 4);
+            key.UseSystemPasswordChar = true;
+            key.MaxLength = 256;
+            description = body.Paragraph("", 8);
+            var actions = body.Actions();
+            import = Theme.ButtonAt(actions, "Importar TXT ou CSV", 0, 0, 208, glyph: "\uE8E5");
+            Download = Theme.ButtonAt(actions, "Baixar com chave", 0, 0, 190, glyph: "\uE896");
+            note = body.Paragraph("", 8);
+            note.AccessibleRole = AccessibleRole.StatusBar;
+            var footer = DialogFields.Footer(this);
+            var close = DialogFields.FooterButton(footer, "Fechar", 120, 144);
+            var save = DialogFields.FooterButton(footer, "Salvar", 136, primary: true);
+            CancelButton = close;
             AcceptButton = save;
             import.Click += (s,e) => ImportList();
-            download.Click += (s,e) => DownloadList();
-            save.Click += (s,e) => SaveChanges();
-            cancel.Click += (s,e) => Close();
-            FormClosing += (s,e) => {
-                if (transfer == null) return;
-                transfer.Cancel();
-                note.Text = "Cancelando a operação…";
-                e.Cancel = true;
-            };
+            Download.Click += (s,e) => DownloadList();
+            save.Click += (s,e) => { if (Saving == null || Saving()) Close(); };
+            close.Click += (s,e) => Close();
+            updater.Changed += ShowProgress;
+            int last = Array.IndexOf(FeedCatalog.All, updater.PreferredSource());
+            choices[Math.Max(0, last)].Checked = true;
+            ActiveControl = startup;
             ResumeLayout(true);
         }
 
-        private CheckBox Toggle(string label, int y, bool value)
+        private static CheckBox Toggle(DialogBody body, string label, bool value)
         {
-            return Theme.Place(this, new CheckBox { Text = label, Checked = value,
-                Font = Theme.Face(10.5f, true), Cursor = Cursors.Hand }, 27, y, 583, 34);
+            return body.Row(new DialogCheckBox { Text = label, Checked = value, ForeColor = Theme.Ink,
+                Font = Theme.Face(10.5f, true), Cursor = Cursors.Hand, AutoSize = true, MinimumSize = new Size(0, 36) });
         }
 
-        private void SaveChanges()
+        private void SelectSource(FeedSource source)
         {
-            Updated = new Settings { Folder = original.Folder, Key = key.Text.Trim(), Osv = osv.Checked };
-            DialogResult = DialogResult.OK;
+            selected = source;
+            bool urlhaus = source == FeedSource.URLhaus;
+            keyLabel.Visible = key.Parent.Visible = urlhaus;
+            description.Text = Description(source);
+            import.Text = urlhaus ? "Importar TXT ou CSV" : source.Ecosystem() == null ? "Importar TXT" : "Importar JSON";
+            Download.Text = urlhaus ? "Baixar com chave" : "Baixar sem chave";
+            import.AccessibleName = import.Text + " de " + source.Label();
+            Download.AccessibleName = Download.Text + " de " + source.Label();
+            ShowProgress(updater.Busy ? updater.Status : "", false);
+        }
+
+        private static string Description(FeedSource source)
+        {
+            switch (source)
+            {
+                case FeedSource.URLhaus: return "O Windows protege a chave do URLhaus ao salvar.";
+                case FeedSource.Phishunt: return "URLs suspeitas de phishing. O Phishunt gera alertas de nível Revisar.";
+                case FeedSource.TweetFeed: return "URLs relatadas nos últimos 30 dias. O TweetFeed gera alertas de nível Revisar.";
+                case FeedSource.PhishingDatabase: return "URLs de phishing marcadas como ativas. Cada correspondência pede revisão.";
+                default: return "Pacotes maliciosos do " + source.Ecosystem() +
+                    ". A comparação é local e gera alertas de nível Crítico.";
+            }
+        }
+
+        private string LocalStatus()
+        {
+            var saved = new List<string>();
+            DateTime? modified = null;
+            foreach (var source in FeedCatalog.All)
+            {
+                var date = updater.ModifiedUtc(source);
+                if (!date.HasValue) continue;
+                saved.Add(source.Label());
+                if (source == selected) modified = date;
+            }
+            if (saved.Count == 0)
+                return "Nenhuma lista salva. Baixe ou importe uma lista para começar a comparação local.";
+            string title = saved.Count == 1 ? "Lista salva" : "Listas salvas";
+            string detail = modified.HasValue
+                ? String.Format("Arquivo de {0} modificado em {1:dd/MM/yyyy} às {1:HH:mm}.", selected.Label(), modified.Value.ToLocalTime())
+                : "Ainda não há uma lista local de " + selected.Label() + ".";
+            return title + " · " + String.Join(", ", saved) + "\n" + detail;
         }
 
         private void ImportList()
         {
-            using (var dialog = new OpenFileDialog { Title = "Importar lista local", Filter = "Lista de URLs|*.csv;*.txt" })
-            {
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                var path = dialog.FileName;
-                Transfer(t => store.Import(path), "Não foi possível ler a lista. Confira o formato e o tamanho.");
-            }
+            string filter = selected == FeedSource.URLhaus ? "Lista de URLs|*.csv;*.txt" : "Lista de URLs|*.txt";
+            if (selected.Ecosystem() != null) filter = "Manifesto de pacotes|*.json";
+            using (var dialog = new OpenFileDialog { Title = "Importar lista de " + selected.Label(), Filter = filter })
+                if (dialog.ShowDialog(this) == DialogResult.OK) updater.StartImport(dialog.FileName, selected);
         }
 
-        private void DownloadList()
+        internal void DownloadList()
         {
-            var value = key.Text.Trim();
-            if (value.Length == 0)
+            if (selected == FeedSource.URLhaus)
             {
-                note.Text = "Preencha a Auth-Key antes de baixar a lista.";
-                key.Focus();
-                return;
+                if (!updater.StartDownload(selected, AuthKey)) key.Focus();
             }
-            Transfer(t => {
-                if (!store.ReserveDownload()) throw new InvalidOperationException();
-                UrlhausList.Download(value, store.ListPath, t);
-            }, "Falha no download. Confira a chave e a conexão. A lista anterior foi preservada.");
+            else updater.StartDownload(selected);
         }
 
-        private async void Transfer(Action<CancellationToken> action, string failure)
+        private void ShowProgress(string status, bool updated)
         {
-            transfer = new CancellationTokenSource();
-            save.Enabled = import.Enabled = download.Enabled = key.Enabled = false;
-            note.Text = "Validando a lista…";
-            note.ForeColor = Theme.Muted;
-            try
-            {
-                await Task.Run(() => action(transfer.Token));
-                ListChanged = true;
-                note.ForeColor = Theme.Teal;
-                note.Text = "Lista atualizada. A próxima verificação usará os novos dados.";
-            }
-            catch (OperationCanceledException) { note.Text = "Transferência cancelada."; }
-            catch (InvalidOperationException) { note.Text = "Aguarde cinco minutos entre downloads do URLhaus."; }
-            catch (Exception) { note.ForeColor = Theme.Amber; note.Text = failure; }
-            finally
-            {
-                transfer.Dispose();
-                transfer = null;
-                save.Enabled = import.Enabled = download.Enabled = key.Enabled = true;
-            }
+            if (IsDisposed) return;
+            import.Enabled = Download.Enabled = !updater.Busy;
+            foreach (var choice in choices) choice.Enabled = !updater.Busy;
+            note.ForeColor = updater.Busy ? Theme.Sky : status.Length == 0 ? Theme.Muted : updated ? Theme.Mint : Theme.Amber;
+            note.Text = status.Length == 0 ? LocalStatus() : status;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) updater.Changed -= ShowProgress;
+            base.Dispose(disposing);
         }
     }
 }

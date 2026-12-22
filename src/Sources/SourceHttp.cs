@@ -17,11 +17,12 @@ namespace DevShield
         });
 
         public static void Fetch(HttpClient client, HttpRequestMessage request, Stream destination,
-                                 int maxBytes, CancellationToken token)
+                                 int maxBytes, CancellationToken token, Action<HttpResponseMessage> onHeaders = null)
         {
             using (var response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
                                         .GetAwaiter().GetResult())
             {
+                if (onHeaders != null) onHeaders(response);
                 if (response.StatusCode != HttpStatusCode.OK || response.Content == null)
                     throw new InvalidDataException();
                 long? size = response.Content.Headers.ContentLength;

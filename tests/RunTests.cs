@@ -25,6 +25,21 @@ namespace DevShield
                     Console.WriteLine("OSV respondeu ao exemplo público.");
                     return 0;
                 }
+                if (Array.IndexOf(args, "--public-cve") >= 0)
+                {
+                    CveTests.PublicExample();
+                    return 0;
+                }
+                if (Array.IndexOf(args, "--public-url-lists") >= 0)
+                {
+                    SourceTests.CheckPublicDownloads();
+                    return 0;
+                }
+                if (Array.IndexOf(args, "--public-package-lists") >= 0)
+                {
+                    SourceTests.CheckPublicDownloads(true);
+                    return 0;
+                }
                 var tests = Assembly.GetExecutingAssembly().GetTypes()
                     .Where(t => t.Name.EndsWith("Tests") && t != typeof(RunTests))
                     .OrderBy(t => t.Name).ToArray();

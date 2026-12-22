@@ -1,5 +1,6 @@
 /dist/
 /obj/
+/.planning/
 *.user
 *.suo
 .vs/

@@ -4,134 +4,426 @@ using System.Windows.Forms;
 
 namespace DevShield
 {
-    internal sealed class Dashboard : Form
+    internal sealed partial class Dashboard : Form
     {
         private const AnchorStyles RightTop = AnchorStyles.Right | AnchorStyles.Top;
         private const AnchorStyles Wide = RightTop | AnchorStyles.Left;
         private const AnchorStyles AcrossBottom = AnchorStyles.Bottom | AnchorStyles.Right | AnchorStyles.Left;
-        public readonly Button Choose, Pause, Rescan, Options;
+        public readonly Button Choose, Pause, Rescan, Scan, Options, AreaAction, Repair;
+        public readonly AreaMenu Areas;
+        private readonly Label heading, summary;
+        public ScanResult Current { get { return current; } }
+        public Alert Selection { get { var row = SelectedRow; return row == null ? null : (Alert)row.Tag; } }
         public readonly ListView Rows;
-        private readonly Label status, folder, totals, lastScan, sources, count, message, help, detail, location;
-        private readonly Panel empty;
-        private readonly ComboBox filter;
+        private int columnsWidth;
+        private readonly Panel tableHeader;
+        private readonly Label status, folder, totals, lastScan, sources, count, detail, location;
+        private readonly DashboardNotice empty;
+        private readonly SeverityFilter filter;
+        private readonly Panel content;
+        private readonly Button details;
+        private readonly Button coverageToggle;
+        private readonly CoveragePanel coverage;
+        private readonly ActionButton cveFilter;
+        private bool onlyCves;
+        private bool scanning;
+        private bool showLive;
+        private bool preview;
+        private ScanProgressSnapshot lastProgress;
+        private string notice;
+        internal readonly OverviewPanel Overview;
+        internal readonly RecentActivity Activity;
+        internal SeverityFilter Level { get { return filter; } }
+        internal bool ShowingCoverage { get; private set; }
         private readonly ToolTip tips = new ToolTip { AutoPopDelay = 12000 };
         private ScanResult current;
+        private bool usingPrevious;
+        private string savedReading;
+
+        internal readonly ActivityJournal Journal = new ActivityJournal();
+        internal readonly LogPanel Logs;
+        private readonly Panel alerts;
+        private readonly SectionButton alertTab, logTab, historyTab;
+        internal readonly HistoryPanel History;
+        internal HistoryStore HistoryStore { get; set; }
+        private string activeRoot = "";
+        private readonly Label transfer;
+        public bool LogsOpen { get { return logTab.Selected; } }
 
         public Dashboard()
         {
             SuspendLayout();
-            Theme.Setup(this, "APIBrasil Dev Shield", 966, 660);
-            MinimumSize = new Size(890, 645);
-            var header = Theme.Place(this, new Panel { BackColor = Theme.Ink }, 0, 0, 966, 84);
+            Theme.Setup(this, "APIBrasil Dev Shield", 1200, 760);
+            MinimumSize = new Size(1048, 704);
+            Theme.FitToWorkingArea(this);
+            var header = Theme.Place(this, new BrandBar("Dev Shield"), 0, 0, 1200, 68);
             header.Anchor = Wide;
-            Theme.Place(header, new Shield(), 25, 18, 48, 48);
-            Theme.TextAt(header, "APIBRASIL", 84, 12, 180, 20, 9, Theme.Mint, true);
-            Theme.TextAt(header, "Dev Shield", 81, 28, 270, 44, 21, Color.White, true);
-            status = Theme.TextAt(header, "", 399, 23, 337, 38, 11, Theme.Mint, true);
-            status.Anchor = RightTop;
-            status.TextAlign = ContentAlignment.MiddleRight;
-            Options = Theme.ButtonAt(header, "Fontes e ajustes", 761, 23, 176);
-            Options.BackColor = Theme.Ink;
-            Options.ForeColor = Color.White;
-            Options.FlatAppearance.BorderColor = Color.FromArgb(98, 126, 142);
-            Options.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 72, 92);
+            alertTab = Theme.Place(header, new SectionButton("Painel", "\uE8A9"), 352, 0, 116, 68);
+            logTab = Theme.Place(header, new SectionButton("Logs ao vivo", "\uE9D9"), 476, 0, 148, 68);
+            historyTab = Theme.Place(header, new SectionButton("Histórico", "\uE81C"), 632, 0, 132, 68);
+            alertTab.Click += (s,e) => OpenAlerts();
+            logTab.Click += (s,e) => OpenLogs();
+            historyTab.Click += (s,e) => OpenHistory();
+            tips.SetToolTip(alertTab, "Painel de alertas (Ctrl+1)");
+            tips.SetToolTip(logTab, "Logs ao vivo (Ctrl+L)");
+            tips.SetToolTip(historyTab, "Histórico de verificações (Ctrl+H)");
+            Options = Theme.ButtonAt(header, "Fontes e ajustes", 1000, 14, 176, glyph: "\uE713");
             Options.Anchor = RightTop;
 
-            var bar = Theme.Place(this, new Panel { BackColor = Theme.Paper }, 0, 84, 966, 106);
+            var bar = Theme.Place(this, new Panel { BackColor = Theme.Paper }, 0, 68, 1200, 74);
             bar.Anchor = Wide;
-            Theme.TextAt(bar, "PASTA MONITORADA", 26, 21, 240, 21, 9, Theme.Muted, true);
-            folder = Theme.TextAt(bar, "", 24, 42, 441, 39, 13, Theme.Ink, true);
-            folder.Anchor = Wide;
-            Choose = Theme.ButtonAt(bar, "Escolher pasta", 487, 33, 158, true);
-            Pause = Theme.ButtonAt(bar, "Pausar", 657, 33, 110);
-            Rescan = Theme.ButtonAt(bar, "Verificar agora", 779, 33, 158);
-            Choose.Anchor = Pause.Anchor = Rescan.Anchor = RightTop;
+            bar.Paint += DrawFolder;
+            Theme.TextAt(bar, "Pasta monitorada", 77, 8, 130, 26, 10, Theme.Muted);
+            folder = Theme.Place(bar, new FolderPath(), 76, 34, 400, 32);
+            status = Theme.Place(bar, new MonitorStatus(), 211, 8, 156, 26);
+            Choose = Theme.ButtonAt(bar, "Escolher pasta", 602, 17, 156);
+            Pause = Theme.ButtonAt(bar, "Pausar", 768, 17, 116);
+            Rescan = Theme.ButtonAt(bar, "Verificar agora", 894, 17, 142, glyph: "\uE72C");
+            Scan = Theme.ButtonAt(bar, "Escanear", 1046, 17, 130, true, "\uE721");
+            tips.SetToolTip(Choose, "Escolha a pasta que o Dev Shield vai acompanhar.");
+            tips.SetToolTip(Rescan, "Verificar novamente a pasta monitorada.");
+            tips.SetToolTip(Scan, "Escaneia uma pasta, uma unidade ou o PC completo.");
+            Choose.Anchor = Pause.Anchor = Rescan.Anchor = Scan.Anchor = RightTop;
+            Choose.LocationChanged += (s,e) => ArrangeFolder();
+            var boundary = Theme.Place(bar, new Panel { BackColor = Theme.Line }, 0, 73, 1200, 1);
+            boundary.Anchor = Wide;
 
-            count = Theme.TextAt(this, "Alertas", 24, 209, 202, 38, 16, Theme.Ink, true);
-            totals = Theme.TextAt(this, "", 221, 210, 498, 38, 10, Theme.Muted);
+            alerts = Theme.Place(this, new Panel { BackColor = Theme.Canvas }, 0, 142, 1200, 558);
+            alerts.Anchor = Wide | AnchorStyles.Bottom;
+            var sidebar = Theme.Place(alerts, new Panel { BackColor = Theme.Paper }, 0, 0, 248, alerts.Height);
+            sidebar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom;
+            Theme.TextAt(sidebar, "Áreas de proteção", 21, 10, 207, 32, 11, Theme.Muted, true);
+            Areas = Theme.Place(sidebar, new AreaMenu(), 0, 46, sidebar.Width - 1, sidebar.Height - 54);
+            Areas.Anchor = Wide | AnchorStyles.Bottom;
+            Theme.Place(sidebar, new Panel { BackColor = Theme.Line }, sidebar.Width - 1, 0, 1, sidebar.Height).Anchor =
+                RightTop | AnchorStyles.Bottom;
+
+            int panelLeft = sidebar.Right + 24;
+            int panelWidth = alerts.Width - panelLeft - 24;
+            heading = Theme.TextAt(alerts, Areas.Text, panelLeft - 2, 9, 468, 46, 17, Theme.Ink, true);
+            heading.Anchor = Wide;
+            AreaAction = Theme.ButtonAt(alerts, "", 976, 12, 200);
+            Repair = Theme.ButtonAt(alerts, "Reparar .gitignore", 754, 12, 208, true, "\uE90F");
+            Repair.Anchor = RightTop;
+            Repair.Visible = false;
+            coverageToggle = Theme.ButtonAt(alerts, "Cobertura por área", 990, 12, 186, glyph: "\uE8FD");
+            coverageToggle.Click += (s,e) => ToggleCoverage();
+            AreaAction.Anchor = coverageToggle.Anchor = RightTop;
+            summary = Theme.TextAt(alerts, "", panelLeft - 2, 56, panelWidth, 44, 10.5f, Theme.Body);
+            summary.Anchor = Wide;
+            summary.TextAlign = ContentAlignment.TopLeft;
+            Overview = Theme.Place(alerts, new OverviewPanel(), panelLeft, 56, panelWidth, 130);
+            Overview.Anchor = Wide;
+            coverage = Theme.Place(alerts, new CoveragePanel(Areas), panelLeft, 198, panelWidth, 348);
+            coverage.Anchor = Wide | AnchorStyles.Bottom;
+            coverage.Visible = false;
+            content = Theme.Place(alerts, new Panel { BackColor = Theme.Canvas }, panelLeft, 168, panelWidth, 372);
+            content.Anchor = Wide | AnchorStyles.Bottom;
+            count = Theme.TextAt(content, "Alertas", 0, 1, 177, 40, 13, Theme.Ink, true);
+            cveFilter = (ActionButton)Theme.ButtonAt(content, "Só CVEs", panelWidth - 338, 3, 150);
+            cveFilter.Height = 35;
+            tips.SetToolTip(cveFilter, "Filtra a lista por CVEs. Clique novamente para ver os outros alertas.");
+            cveFilter.Anchor = RightTop;
+            cveFilter.Click += (s,e) => { onlyCves = !onlyCves; RefreshRows(); };
+            totals = Theme.TextAt(content, "", 182, 1, panelWidth - 394, 40, 10, Theme.Muted);
             totals.Anchor = Wide;
-            filter = Theme.Place(this, new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList,
-                AccessibleName = "Filtrar alertas por nível", Font = Theme.Face(10.5f, false) }, 742, 216, 195, 34);
-            filter.Items.AddRange(new object[] { "Todos os níveis", "Crítico", "Alto", "Revisar" });
-            filter.SelectedIndex = 0;
+            filter = Theme.Place(content, new SeverityFilter(), panelWidth - 178, 3, 178, 35);
+            tips.SetToolTip(filter, "Filtrar por nível. Pressione Esc para limpar os filtros.");
             filter.Anchor = RightTop;
+            Overview.Levels.Picked += level => {
+                if (ShowingCoverage) ShowingCoverage = false;
+                filter.SelectedIndex = filter.SelectedIndex == level ? 0 : level;
+            };
             filter.SelectedIndexChanged += (s,e) => RefreshRows();
 
-            Rows = Theme.Place(this, new ListView {
+            tableHeader = Theme.Place(content, new Panel { BackColor = Theme.Raised, Font = Theme.Face(10, true) },
+                0, 45, panelWidth, 32);
+            tableHeader.Anchor = Wide;
+            Rows = Theme.Place(content, new BufferedListView {
                 View = View.Details, HideSelection = false, FullRowSelect = true, MultiSelect = false,
-                HeaderStyle = ColumnHeaderStyle.Nonclickable, AccessibleName = "Alertas de dependências",
-                Font = Theme.Face(10, false), BorderStyle = BorderStyle.FixedSingle, ShowItemToolTips = true,
-                SmallImageList = new ImageList { ImageSize = new Size(1, 32) }
-            }, 28, 264, 909, 201);
+                HeaderStyle = ColumnHeaderStyle.None, AccessibleName = "Alertas da área selecionada",
+                Font = Theme.Face(10.5f, false), BorderStyle = BorderStyle.None, ShowItemToolTips = true,
+                BackColor = Theme.Paper, ForeColor = Theme.Ink, OwnerDraw = true,
+                SmallImageList = new ImageList { ImageSize = new Size(1, 35) }
+            }, 0, 77, panelWidth, 211);
             Rows.Anchor = Wide | AnchorStyles.Bottom;
             Rows.Columns.Add("Nível", 90);
             Rows.Columns.Add("Motivo", 300);
             Rows.Columns.Add("Pacote", 216);
             Rows.Columns.Add("Arquivo no projeto", 275);
-            Rows.SizeChanged += (s,e) => ResizeColumns();
-            Rows.SelectedIndexChanged += (s,e) => ShowSelected();
-            Rows.DoubleClick += (s,e) => ShowFullDetail();
-            Rows.KeyDown += (s,e) => { if (e.KeyCode == Keys.Enter) ShowFullDetail(); };
+            tableHeader.Paint += (s,e) => AlertTable.DrawHeader(e.Graphics, Rows, tableHeader);
+            Rows.DrawSubItem += (s,e) => AlertTable.DrawRow(e, Rows, tableHeader.Font, hoveredAlert);
+            Rows.RetrieveVirtualItem += (s,e) => e.Item = VirtualAlertRow(e.ItemIndex);
+            Rows.SearchForVirtualItem += FindAlertLevel;
+            Rows.VisibleChanged += (s,e) => {
+                // Quando o programa inicia na bandeja, a lista virtual só recebe a seleção ao aparecer.
+                if (!bindingAlerts && Rows.Visible && Rows.VirtualMode && Rows.VirtualListSize > 0 &&
+                    Rows.SelectedIndices.Count == 0)
+                    Rows.Items[0].Selected = true;
+            };
+            // O ListView ainda está ajustando a rolagem em SizeChanged. Espere o layout do painel terminar.
+            content.SizeChanged += (s,e) => ResizeColumns();
+            Rows.SelectedIndexChanged += (s,e) => { if (!bindingAlerts) ShowSelected(); };
+            details = Theme.ButtonAt(content, "Ver detalhes", panelWidth - 362, 332, 140, glyph: "\uE946");
+            details.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            details.Height = 34;
+            details.Visible = false;
+            details.Click += (s,e) => ShowFullDetail();
+            tips.SetToolTip(details, "Ver o alerta completo (Enter na lista)");
+            ConfigurePackageLinks();
 
-            detail = Theme.TextAt(this, "", 26, 478, 910, 55, 10.5f, Theme.Ink, true);
-            location = Theme.TextAt(this, "", 26, 532, 910, 28, 10, Theme.Muted);
+            detail = Theme.TextAt(content, "", 14, 291, panelWidth - 20, 41, 10.5f, Theme.Ink);
+            location = Theme.Place(content, new FolderPath { Font = Theme.Face(10, false), ForeColor = Theme.Muted,
+                AccessibleName = "Arquivo do alerta" }, 14, 337, panelWidth - 388, 24);
+            content.Paint += DrawDetailGuide;
             detail.Anchor = location.Anchor = AcrossBottom;
-            empty = Theme.Place(this, new Panel { BackColor = Theme.Paper }, 28, 264, 909, 298);
+            empty = Theme.Place(content, new DashboardNotice(), 0, 51, panelWidth, 308);
             empty.Anchor = Wide | AnchorStyles.Bottom;
-            message = Theme.TextAt(empty, "", 27, 78, 855, 52, 17, Theme.Ink, true);
-            help = Theme.TextAt(empty, "", 42, 130, 825, 76, 11, Theme.Muted);
-            message.TextAlign = help.TextAlign = ContentAlignment.MiddleCenter;
-            message.Anchor = help.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            var footer = Theme.Place(this, new Panel { BackColor = Theme.Paper }, 0, 586, 966, 74);
-            footer.Anchor = AcrossBottom;
-            lastScan = Theme.TextAt(footer, "", 26, 7, 911, 29, 10, Theme.Ink, true);
-            sources = Theme.TextAt(footer, "OSV desativado   ·   URLhaus sem lista", 26, 35, 911, 27, 9.5f, Theme.Muted);
-            lastScan.Anchor = sources.Anchor = Wide;
+            empty.Action.Click += (s,e) => {
+                if (current == null) Choose.PerformClick();
+                else ClearFilters();
+            };
+            Activity = Theme.Place(content, new RecentActivity(), 0, 0, panelWidth, 359);
+            Activity.Anchor = Wide | AnchorStyles.Bottom;
+            Activity.ShowLogs.Click += (s,e) => OpenLogs();
 
-            ShowEmpty("Escolha a pasta dos seus projetos",
-                "O Dev Shield acompanha projetos Node.js e Python nas subpastas.\nOs alertas ajudam você a revisar as dependências sem alterar arquivos.");
-            lastScan.Text = "Análise local   ·   Nenhuma verificação realizada";
+            Logs = Theme.Place(this, new LogPanel(Journal), 24, 160, 1152, 528);
+            Logs.Anchor = Wide | AnchorStyles.Bottom;
+            History = Theme.Place(this, new HistoryPanel(), 24, 160, 1152, 528);
+            History.Anchor = Wide | AnchorStyles.Bottom;
+            var footer = Theme.Place(this, new Panel { BackColor = Theme.Paper }, 0, 700, 1200, 60);
+            footer.Anchor = AcrossBottom;
+            Theme.Place(footer, new Panel { BackColor = Theme.Line }, 0, 0, 1200, 1).Anchor = Wide;
+            lastScan = Theme.TextAt(footer, "", 46, 6, 1132, 24, 10, Theme.Ink);
+            sources = Theme.TextAt(footer, "OSV desativado   ·   Sem listas locais", 46, 30, 1132, 24, 9.5f, Theme.Muted);
+            footer.Paint += (s,e) => {
+                var icon = new Rectangle(lastScan.Left - lastScan.Height, lastScan.Top, lastScan.Height, lastScan.Height);
+                var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+                TextRenderer.DrawText(e.Graphics, "\uE81C", Theme.Symbol, icon, Theme.Muted, flags);
+                icon.Y = sources.Top;
+                TextRenderer.DrawText(e.Graphics, "\uE774", Theme.Symbol, icon, Theme.Muted, flags);
+            };
+            transfer = Theme.TextAt(footer, "", 668, 30, 508, 24, 9.5f, Theme.Sky);
+            transfer.TextAlign = ContentAlignment.MiddleRight;
+            transfer.Anchor = RightTop;
+            transfer.Visible = false;
+            lastScan.Anchor = sources.Anchor = Wide;
+            Areas.SelectedIndexChanged += (s,e) => {
+                ShowingCoverage = false;
+                onlyCves = false;
+                if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
+                else RefreshRows();
+            };
+            OpenAlerts();
+            lastScan.Text = "Nenhuma verificação nesta sessão";
             SetMonitor("", "Aguardando pasta", false, false);
+            RefreshRows();
             ResumeLayout(true);
+        }
+
+        private void ArrangeFolder()
+        {
+            status.Width = TextRenderer.MeasureText(status.Text, status.Font).Width + status.Height;
+            folder.Width = Math.Max(0, Choose.Left - folder.Left - folder.Height / 2);
+        }
+
+        private static void DrawFolder(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            float scale = g.DpiX / 96f;
+            g.ScaleTransform(scale, scale);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var tile = Theme.RoundedRectangle(new Rectangle(22, 14, 46, 46), 10, 1))
+            using (var fill = new SolidBrush(Theme.Selected))
+                g.FillPath(fill, tile);
+            Theme.DrawFolderIcon(g, new Rectangle(32, 24, 26, 26), Theme.Accent);
+            g.ResetTransform();
+        }
+
+        public void SetTransfer(string text, bool failed)
+        {
+            transfer.Text = text;
+            transfer.Visible = !String.IsNullOrEmpty(text);
+            sources.Width = transfer.Visible ? transfer.Left - sources.Left - 8 : lastScan.Width;
+            transfer.ForeColor = failed ? Theme.Amber : Theme.Sky;
+            tips.SetToolTip(transfer, text);
+        }
+
+        public void OpenAlerts()
+        {
+            SelectSection(alertTab);
+        }
+
+        internal void OpenNotification()
+        {
+            OpenAlerts();
+            bool filtered = onlyCves;
+            onlyCves = false;
+            if (Areas.SelectedIndex != 0) Areas.SelectedIndex = 0;
+            else if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
+            else if (filtered) RefreshRows();
+            if (ShowingCoverage) ToggleCoverage();
+        }
+
+        public void OpenLogs()
+        {
+            SelectSection(logTab);
+            Logs.RefreshEntries();
+        }
+
+        public void OpenHistory()
+        {
+            SelectSection(historyTab);
+            History.Open(HistoryStore, activeRoot);
+        }
+
+        private void SelectSection(SectionButton selected)
+        {
+            alerts.Visible = alertTab.Selected = selected == alertTab;
+            Logs.Visible = logTab.Selected = selected == logTab;
+            History.Visible = historyTab.Selected = selected == historyTab;
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.L)) { OpenLogs(); Logs.Search.Focus(); return true; }
+            if (keyData == (Keys.Control | Keys.H)) { OpenHistory(); return true; }
+            if (keyData == (Keys.Control | Keys.D1)) { OpenAlerts(); return true; }
+            if (keyData == (Keys.Control | Keys.F) && (Logs.Visible || History.Visible))
+            {
+                var search = Logs.Visible ? Logs.Search : History.Search;
+                if (search.Focus()) search.SelectAll();
+                return true;
+            }
+            if (keyData == Keys.Escape && alerts.Visible)
+            {
+                if (ShowingCoverage) ToggleCoverage();
+                else if (onlyCves || filter.SelectedIndex > 0) ClearFilters();
+                else return base.ProcessCmdKey(ref msg, keyData);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void ClearFilters()
+        {
+            onlyCves = false;
+            if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
+            else RefreshRows();
+            Rows.Focus();
         }
 
         private void ResizeColumns()
         {
-            var width = Math.Max(580, Rows.ClientSize.Width - 24);
-            int[] portions = { 10, 33, 24, 33 };
-            for (int i = 0; i < portions.Length; i++) Rows.Columns[i].Width = width * portions[i] / 100;
+            if (Rows.Columns.Count < 4 || Rows.IsDisposed) return;
+            int width = Math.Max(480, Rows.ClientSize.Width - 1);
+            if (width == columnsWidth) return;
+            columnsWidth = width;
+            int level = Math.Max(88, Rows.Font.Height * 5);
+            int remaining = width - level;
+            int package = hasPackages ? remaining * 27 / 100 : 0;
+            int reason = (remaining - package) * 53 / 100;
+            Rows.BeginUpdate();
+            Rows.Columns[0].Width = level;
+            Rows.Columns[1].Width = reason;
+            Rows.Columns[2].Width = package;
+            Rows.Columns[3].Width = remaining - package - reason;
+            Rows.EndUpdate();
+            tableHeader.Invalidate();
         }
 
         public void SetMonitor(string root, string state, bool paused, bool busy)
         {
+            activeRoot = root ?? "";
+            scanning = busy;
+            if (!busy) { showLive = false; preview = false; }
             var hasFolder = !String.IsNullOrEmpty(root);
+            bool ready = hasFolder && !paused && !busy;
+            Repair.Enabled = ready && current != null && !current.IsSaved;
             status.Text = state;
-            status.ForeColor = paused ? Color.Khaki : Theme.Mint;
+            status.ForeColor = paused ? Theme.Amber : !hasFolder ? Theme.Muted : busy ? Theme.Sky : Theme.Mint;
             folder.Text = hasFolder ? root : "Nenhuma pasta selecionada";
+            ArrangeFolder();
             tips.SetToolTip(folder, root);
             Choose.Text = hasFolder ? "Trocar pasta" : "Escolher pasta";
+            ((ActionButton)Choose).Glyph = hasFolder ? "\uE8AB" : Theme.FolderIcon;
+            ((ActionButton)Scan).Primary = hasFolder && !paused;
+            ((ActionButton)Pause).Primary = paused && hasFolder;
+            ((ActionButton)Pause).Glyph = paused ? "\uE768" : "\uE769";
             Pause.Text = paused ? "Retomar" : "Pausar";
+            tips.SetToolTip(Pause, paused ? "Retomar o monitoramento e conferir a pasta." : "Pausar o monitoramento da pasta.");
             Pause.Enabled = hasFolder;
-            Rescan.Enabled = hasFolder && !paused && !busy;
+            Rescan.Enabled = ready;
             Pause.AccessibleName = Pause.Text;
             Choose.AccessibleName = Choose.Text;
         }
 
-        public void BeginFolder()
+        public void BeginFolder(HistoryRun saved = null)
         {
-            current = null;
-            Rows.Items.Clear();
-            totals.Text = "";
-            count.Text = "Alertas";
-            lastScan.Text = "Aguardando a primeira leitura desta pasta";
-            ShowEmpty("Verificando dependências", "Você pode fechar a janela. O monitor continua na bandeja do Windows.");
+            lastProgress = null;
+            current = saved == null ? null : saved.Dashboard;
+            usingPrevious = saved != null && saved.UsingPrevious;
+            savedReading = saved == null ? null : "Leitura de " + saved.Started.ToString("dd/MM/yyyy HH:mm") +
+                "   ·   " + saved.AlertCount.ToString("N0") + (saved.AlertCount == 1 ? " alerta" : " alertas") +
+                (saved.Status == "Parcial" ? "   ·   Cobertura parcial" : "");
+            notice = null;
+            scanning = true;
+            preview = false;
+            showLive = true;
+            Activity.Reset(Journal);
+            ShowingCoverage = false;
+            Areas.UpdateCounts(current);
+            Overview.LoadResult(current);
+            onlyCves = false;
+            if (current == null && saved != null) Overview.LoadSummary(saved);
+            ClearAlertRows();
+            filter.SelectedIndex = 0;
+            lastScan.Text = "Iniciando a leitura da pasta…";
+            lastScan.ForeColor = Theme.Muted;
+            RefreshRows();
         }
 
-        public void Notice(string notice)
+        internal void StartingScan(bool complete)
         {
-            lastScan.Text = notice;
+            lastProgress = null;
+            scanning = true;
+            preview = false;
+            notice = null;
+            showLive = complete || current == null;
+            if (savedReading != null) lastScan.Text = savedReading + "   ·   Conferindo alterações…";
+            else if (current == null) RefreshRows();
+            else if (showLive) lastScan.Text = "Nova leitura em andamento   ·   Exibindo a última verificação";
+        }
+
+        internal void ShowProgress(ScanProgressSnapshot state)
+        {
+            if (!scanning || preview || notice != null || state.Files == 0) return;
+            if (current == null && alertTab.Selected && Areas.Active == Protection.Overview)
+                Activity.RefreshFrom(Journal, state.LastPath);
+            if (lastProgress == state) return;
+            lastProgress = state;
+            if (current == null && savedReading == null) Overview.DuringScan(state);
+            lastScan.Text = (savedReading != null ? savedReading + "   ·   Conferindo alterações" :
+                showLive ? "Verificando a pasta" : "Verificando alterações") +
+                "   ·   " + state.Files.ToString("N0") + (state.Files == 1 ? " arquivo lido" : " arquivos lidos") +
+                (state.Incomplete > 0 ? "   ·   " + state.Incomplete +
+                    (state.Incomplete == 1 ? " leitura incompleta" : " leituras incompletas") : "") +
+                (current != null && savedReading == null ? "   ·   Resultados da leitura anterior" : "");
+        }
+
+        public void Notice(string text)
+        {
+            notice = text;
+            lastScan.Text = text;
             lastScan.ForeColor = Theme.Amber;
-            if (current == null) ShowEmpty("Verificação interrompida", notice);
+            if (current == null) { Overview.Levels.Waiting(false); RefreshRows(); }
+        }
+
+        internal void ToggleCoverage()
+        {
+            if (current == null || Areas.Active != Protection.Overview) return;
+            ShowingCoverage = !ShowingCoverage;
+            RefreshRows();
         }
 
         public void SetSources(string osv, string urls)
@@ -140,70 +432,150 @@ namespace DevShield
             tips.SetToolTip(sources, sources.Text);
         }
 
-        public void Display(ScanResult result, string osv, string urls, DateTime time)
+        public void Display(ScanResult result, string osv, string urls, DateTime time, bool previous = false)
         {
+            savedReading = null;
+            usingPrevious = previous;
+            preview = true;
+            notice = null;
+            Overview.LoadResult(result);
+            bool fromHistory = current != null && current.IsSaved;
             current = result;
-            totals.Text = String.Format("{0:N0} arquivos   ·   {1:N0} versões   ·   {2:N0} URLs",
-                result.FileCount, result.Packages.Length, result.UrlCount);
+            Areas.UpdateCounts(current);
+
             lastScan.Text = "Última leitura às " + time.ToString("HH:mm:ss") +
-                "   ·   " + result.Unresolved + " referências sem versão exata" +
-                "   ·   " + result.Incomplete + " leituras incompletas";
-            lastScan.ForeColor = result.Incomplete > 0 ? Theme.Amber : Theme.Ink;
+                "   ·   " + result.Unresolved.ToString("N0") +
+                (result.Unresolved == 1 ? " referência sem versão exata" : " referências sem versão exata") +
+                "   ·   " + result.Incomplete.ToString("N0") +
+                (result.Incomplete == 1 ? " leitura incompleta" : " leituras incompletas");
+            if (result.SourceFailed) lastScan.Text += "   ·   Fonte indisponível";
+            tips.SetToolTip(lastScan, lastScan.Text);
+            lastScan.ForeColor = result.Incomplete > 0 || result.SourceFailed ? Theme.Amber : Theme.Ink;
             SetSources(osv, urls);
-            RefreshRows();
+            RefreshRows(fromHistory);
         }
 
-        private void RefreshRows()
+        private void RefreshRows(bool fromHistory = false)
         {
-            if (current == null) return;
-            string selected = Rows.SelectedItems.Count == 0 ? "" : ((Alert)Rows.SelectedItems[0].Tag).Identity;
-            Rows.BeginUpdate();
-            Rows.Items.Clear();
-            int total = 0;
-            foreach (var alert in current.Alerts)
+            var area = Areas.Active;
+            bool overview = area == Protection.Overview;
+            heading.Text = Areas.Text;
+            Overview.Visible = overview;
+            summary.Visible = !overview;
+            summary.Text = AreaGuide.Explain(area, current);
+            tips.SetToolTip(summary, summary.Text);
+            UpdateAction();
+            coverageToggle.Visible = overview && current != null;
+            coverageToggle.Text = coverageToggle.AccessibleName = ShowingCoverage ? "Voltar aos alertas" : "Cobertura por área";
+            ((ActionButton)coverageToggle).Glyph = ShowingCoverage ? "\uE72B" : "\uE8FD";
+            if (ShowingCoverage && current != null) coverage.UpdateData(current);
+            coverage.Visible = ShowingCoverage;
+            content.Visible = !ShowingCoverage;
+            int top = overview ? coverage.Top - 4 : summary.Bottom + 2;
+            content.SetBounds(content.Left, top, content.Width, alerts.ClientSize.Height - top - 6);
+            count.Visible = current != null && (!overview || current.Alerts.Count > 0);
+            Overview.Levels.SelectLevel(filter.SelectedIndex);
+            bool canFilter = overview && current != null && Overview.Cves > 0;
+            if (!canFilter) onlyCves = false;
+            cveFilter.Visible = canFilter;
+            cveFilter.Primary = onlyCves;
+            cveFilter.Glyph = onlyCves ? "\uE73E" : "\uE71C";
+            cveFilter.Text = "CVEs (" + Overview.Cves.ToString("N0") + ")";
+            cveFilter.AccessibleName = onlyCves ? "Limpar filtro de CVEs" : "Filtrar CVEs, " + Overview.Cves;
+            totals.Visible = current != null && !overview;
+            filter.Visible = current != null && current.Alerts.Count > 0;
+            bool firstScan = current == null && notice == null && scanning && overview;
+            Activity.Visible = firstScan;
+            if (current == null || ShowingCoverage) details.Visible = showLocation.Visible = Repair.Visible = false;
+            if (firstScan)
             {
-                if (filter.SelectedIndex > 0 && alert.Issue.Level != filter.Text) continue;
-                total++;
-                if (Rows.Items.Count >= 2000) continue;
-                var row = new ListViewItem(new[] { alert.Issue.Level, alert.Issue.Title,
-                    String.IsNullOrEmpty(alert.Issue.Package) ? "—" : alert.Issue.Package, alert.RelativePath });
-                row.Tag = alert;
-                row.ToolTipText = alert.Issue.Detail + "\n" + alert.RelativePath;
-                row.UseItemStyleForSubItems = false;
-                row.SubItems[0].ForeColor = alert.Issue.Level == "Crítico" ? Color.Firebrick :
-                    alert.Issue.Level == "Alto" ? Theme.Amber : Theme.Teal;
-                Rows.Items.Add(row);
-                if (alert.Identity == selected) row.Selected = true;
+                tableHeader.Visible = Rows.Visible = detail.Visible = location.Visible = empty.Visible = false;
+                return;
             }
-            Rows.EndUpdate();
-            count.Text = total > 2000 ? "2.000 de " + total : "Alertas  " + total;
+            if (current == null)
+            {
+                if (notice != null) ShowEmpty("Verificação interrompida", notice);
+                else if (scanning)
+                    ShowEmpty("Verificando arquivos", "Os totais são atualizados durante a leitura. Acompanhe os detalhes em Logs ao vivo.");
+                else ShowEmpty("Qual pasta você quer monitorar?",
+                    "Escolha a pasta dos seus projetos. O Dev Shield acompanha as subpastas e avisa quando há algo para revisar.");
+                return;
+            }
+            totals.Text = Totals(area);
+            tips.SetToolTip(totals, totals.Text);
+            int total = BindAlerts(area, fromHistory);
+            count.Text = total > MaxRows ? "2.000 de " + total.ToString("N0") : total == 1 ? "1 alerta" : total.ToString("N0") + " alertas";
+            if (overview && !onlyCves && filter.SelectedIndex == 0 && total <= MaxRows) count.Text = "Alertas da pasta";
             if (total == 0)
             {
-                if (current.Alerts.Count > 0) ShowEmpty("Nenhum alerta neste nível", "Selecione outro filtro para ver os demais alertas.");
-                else if (current.FileCount == 0) ShowEmpty("Nenhum manifesto encontrado", "Confira a pasta selecionada e as permissões de leitura.");
+                Repair.Visible = false;
+                if (filter.SelectedIndex > 0 && current.Alerts.Count > 0)
+                    ShowEmpty("Nenhum alerta com esses filtros", "Escolha outro nível ou limpe os filtros para ver os demais alertas.");
+                else if (current.IsSaved) ShowEmpty("Nenhum alerta na leitura salva", "Aguarde a conferência da pasta para ver o resultado atual.");
+                else if (current.FileCount == 0) ShowEmpty("Nenhum arquivo compatível", "Confira a pasta selecionada e as permissões de leitura.");
+                else if (area != Protection.Overview) ShowEmpty("Nenhum alerta nesta área", "Confira a cobertura e as leituras incompletas antes de prosseguir.");
                 else ShowEmpty("Nenhum alerta nas verificações realizadas",
-                    "O monitor continua acompanhando a pasta.\nConfira abaixo as fontes disponíveis e os limites da leitura.");
+                    "Consulte a cobertura por área e confira no rodapé quais fontes estavam disponíveis.");
                 return;
             }
             empty.Visible = false;
-            Rows.Visible = detail.Visible = location.Visible = true;
+            tableHeader.Visible = Rows.Visible = detail.Visible = location.Visible = true;
             ResizeColumns();
-            if (Rows.SelectedItems.Count == 0) Rows.Items[0].Selected = true;
             ShowSelected();
+        }
+
+        private string Totals(Protection area)
+        {
+            if (area == Protection.Git) return "Workflows, configurações e regras de exclusão";
+            if (area == Protection.Typos) return current.PackageCount.ToString("N0") + " versões identificadas";
+            if (area == Protection.Overview)
+                return String.Format("{0:N0} arquivos  ·  {1:N0} versões  ·  {2:N0} URLs",
+                    current.FileCount, current.PackageCount, current.UrlCount);
+            int n = AreaMenu.FileCount(area, current);
+            return n == 1 ? "1 arquivo examinado" : n.ToString("N0") + " arquivos examinados";
+        }
+
+        private void UpdateAction()
+        {
+            string action = AreaGuide.Action(Areas.Active);
+            AreaAction.Visible = action.Length > 0;
+            AreaAction.Text = AreaAction.AccessibleName = action;
+            ((ActionButton)AreaAction).Glyph = Areas.Active == Protection.Git ? "\uE8AB" : "\uE713";
         }
 
         private void ShowEmpty(string title, string instruction)
         {
-            Rows.Visible = detail.Visible = location.Visible = false;
+            details.Visible = showLocation.Visible = Repair.Visible = false;
+            tableHeader.Visible = Rows.Visible = detail.Visible = location.Visible = false;
+            int top = current == null || (Areas.Active == Protection.Overview && current.Alerts.Count == 0) ? 0 : tableHeader.Top;
+            empty.SetBounds(0, top, content.Width, Activity.Bottom - top);
             empty.Visible = true;
-            message.Text = title;
-            help.Text = instruction;
+            bool warning = current == null ? notice != null : current.Incomplete > 0 || current.SourceFailed;
+            if (current != null && filter.SelectedIndex > 0 && current.Alerts.Count > 0)
+                empty.SetMessage(title, instruction, "\uE71C", Theme.Accent, "Limpar filtros");
+            else if (warning) empty.SetMessage(title, instruction, "\uE7BA", Theme.Amber);
+            else if (current == null && !scanning)
+                empty.SetMessage(title, instruction, Theme.FolderIcon, Theme.Accent, "Escolher pasta");
+            else if (current == null || current.IsSaved) empty.SetMessage(title, instruction, "\uE9D9", Theme.Sky);
+            else if (current.FileCount == 0) empty.SetMessage(title, instruction, "\uE721", Theme.Muted);
+            else empty.SetMessage(title, instruction, "\uE73E", Theme.Mint);
         }
 
         private void ShowSelected()
         {
-            if (Rows.SelectedItems.Count == 0) return;
-            var alert = (Alert)Rows.SelectedItems[0].Tag;
+            var alert = Selection;
+            UpdateLocationAction(alert);
+            PackageFix fix = alert == null ? null : alert.Fix;
+            bool canUpdate = fix != null && !ShowingCoverage && current != null && !current.IsSaved &&
+                DependencyRepair.CanApply(current.Root, alert.RelativePath, fix.Package, fix.Target);
+            Repair.Visible = !ShowingCoverage && (canUpdate || (alert != null && alert.CanRepairIgnore));
+            details.Visible = alert != null && !ShowingCoverage;
+            detail.Visible = location.Visible = alert != null && !ShowingCoverage;
+            content.Invalidate(new Rectangle(0, detail.Top, 10, location.Bottom - detail.Top));
+            if (alert == null) return;
+            Repair.Text = Repair.AccessibleName = canUpdate ? "Reparar dependência" : "Reparar .gitignore";
+            tips.SetToolTip(Repair, canUpdate ? "Confere a versão corrigida no OSV e altera só a declaração após confirmação." :
+                "Adiciona /.env ao .gitignore da mesma pasta, sem alterar o índice do Git.");
             detail.Text = alert.Issue.Detail;
             location.Text = alert.RelativePath;
             tips.SetToolTip(location, location.Text);
@@ -212,11 +584,9 @@ namespace DevShield
 
         private void ShowFullDetail()
         {
-            if (Rows.SelectedItems.Count == 0) return;
-            var alert = (Alert)Rows.SelectedItems[0].Tag;
-            MessageBox.Show(this, alert.Issue.Title + "\n" + alert.Issue.Package + "\n\n" +
-                alert.Issue.Detail + "\n\n" + alert.RelativePath, "Detalhes do alerta", MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+            var alert = Selection;
+            if (alert == null) return;
+            DetailDialog.ShowAlert(this, alert);
         }
 
         protected override void Dispose(bool disposing)
@@ -224,6 +594,8 @@ namespace DevShield
             if (disposing)
             {
                 tips.Dispose();
+                rowMenu.Dispose();
+                if (linkFont != null) linkFont.Dispose();
                 if (Rows != null && Rows.SmallImageList != null) Rows.SmallImageList.Dispose();
             }
             base.Dispose(disposing);

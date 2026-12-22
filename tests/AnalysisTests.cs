@@ -166,10 +166,12 @@ namespace DevShield
         {
             foreach (string path in new[] { @"a\PACKAGE.JSON", "package-lock.json", "requirements.txt",
                     "requirements-dev.txt", @"a\requirements\prod.txt", @"pkg.dist-info\METADATA",
-                    "startup.pth", @".venv\Lib\site-packages\pkg.start" })
+                    "startup.pth", @".venv\Lib\site-packages\pkg.start", "random.js", "app.py" })
                 Check.True(FileAnalyzer.Supports(path), "Monitorar " + path);
-            foreach (string path in new[] { "otherpackage.json", "package-lock.json.bak", ".env",
-                    "METADATA", @"data\METADATA", "README.txt", "random.js", "app.py", "demo.start" })
+            foreach (string path in new[] { "package-lock.json.bak", ".env", ".env.json",
+                    "METADATA", @"data\METADATA", "README.txt", "demo.start", "app.exe", "lib.DLL",
+                    "demo.scr", "demo.cpl", "demo.sys", "demo.ocx", "demo.node", "demo.pyd",
+                    "setup.msi", "patch.msp", "demo.com" })
                 Check.True(!FileAnalyzer.Supports(path), "Ignorar " + path);
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace DevShield
@@ -10,6 +11,9 @@ namespace DevShield
     {
         public string Folder { get; set; }
         public bool Osv { get; set; }
+        public string PolicyPath { get; set; }
+        public bool WatchExtensions { get; set; }
+        public Settings Copy() { return (Settings)MemberwiseClone(); }
         [ScriptIgnore] public string Key { get; set; }
         public string ProtectedKey { get; set; }
     }
@@ -18,12 +22,29 @@ namespace DevShield
     {
         private readonly string directory;
         private readonly string settingsPath;
-        public string ListPath { get { return Path.Combine(directory, "urlhaus.csv"); } }
+        public string DataDirectory { get { return directory; } }
+        public readonly HistoryStore History;
+        public string ListPath { get { return PathFor(FeedSource.URLhaus); } }
+
+        public string PathFor(FeedSource source)
+        {
+            switch (source)
+            {
+                case FeedSource.URLhaus: return Path.Combine(directory, "urlhaus.csv");
+                case FeedSource.Phishunt: return Path.Combine(directory, "phishunt.txt");
+                case FeedSource.TweetFeed: return Path.Combine(directory, "tweetfeed.txt");
+                case FeedSource.PhishingDatabase: return Path.Combine(directory, "phishing-database.txt");
+                case FeedSource.DatadogNpm: return Path.Combine(directory, "datadog-npm.json");
+                case FeedSource.DatadogPyPI: return Path.Combine(directory, "datadog-pypi.json");
+                default: throw new ArgumentOutOfRangeException("source");
+            }
+        }
         public bool ReadError { get; private set; }
 
         public SettingsStore(string directory)
         {
             this.directory = directory;
+            History = new HistoryStore(directory);
             settingsPath = Path.Combine(directory, "settings.json");
         }
 
@@ -67,32 +88,57 @@ namespace DevShield
             finally { File.Delete(temp); }
         }
 
-        public void Import(string path)
+        public int Import(string path, CancellationToken token = default(CancellationToken), Action validating = null,
+                          FeedSource source = FeedSource.URLhaus)
         {
+            token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(directory);
-            if (new FileInfo(path).Length > 128 * 1024 * 1024)
-                throw new InvalidDataException("Lista acima de 128 MiB.");
+            if (new FileInfo(path).Length > FeedList.ByteLimit(source))
+                throw new InvalidDataException("Lista acima do limite da fonte.");
             string temp = Path.Combine(directory, Path.GetRandomFileName());
             try
             {
                 File.Copy(path, temp);
-                UrlhausList.Load(temp);
-                Commit(temp, ListPath);
+                if (validating != null) validating();
+                int count = FeedList.Load(temp, token, source).Count;
+                token.ThrowIfCancellationRequested();
+                Commit(temp, PathFor(source));
+                return count;
             }
             finally { File.Delete(temp); }
         }
 
-        public bool ReserveDownload()
+        public bool ReserveDownload(FeedSource source = FeedSource.URLhaus)
         {
             Directory.CreateDirectory(directory);
-            var stamp = Path.Combine(directory, "last-request");
+            var stamp = source == FeedSource.URLhaus ? Path.Combine(directory, "last-request") : PathFor(source) + ".last-request";
             if (File.Exists(stamp) && File.GetLastWriteTimeUtc(stamp).AddMinutes(5) > DateTime.UtcNow)
                 return false;
             File.WriteAllText(stamp, "");
             return true;
         }
 
-        private static void Commit(string temp, string path)
+        public void Approve(string root, ScanResult scan)
+        {
+            if (scan == null || scan.Incomplete != 0 || scan.Fingerprints.Count == 0)
+                throw new InvalidOperationException("A referência exige uma leitura completa.");
+            Directory.CreateDirectory(directory);
+            var temp = Path.Combine(directory, Path.GetRandomFileName());
+            try
+            {
+                var trust = TrustReference.For(directory, root);
+                File.WriteAllBytes(temp, trust.Encode(scan));
+                Commit(temp, trust.Path);
+            }
+            finally { File.Delete(temp); }
+        }
+
+        public void Compare(string root, ScanResult scan)
+        {
+            TrustReference.For(directory, root).Compare(scan);
+        }
+
+        internal static void Commit(string temp, string path)
         {
             if (File.Exists(path)) File.Replace(temp, path, null);
             else File.Move(temp, path);

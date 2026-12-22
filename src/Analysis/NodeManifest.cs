@@ -41,7 +41,7 @@ namespace DevShield
             else ReadManifest(path, root, scan);
         }
 
-        private static JsonMap Parse(string text)
+        internal static JsonMap Parse(string text)
         {
             // O JSON vem do projeto monitorado. Não usar resolução de tipos CLR nem exibir erros do parser.
             var parser = new JavaScriptSerializer { RecursionLimit = MaxJsonDepth, MaxJsonLength = MaxJsonCharacters };
@@ -55,9 +55,9 @@ namespace DevShield
             catch (OverflowException) { return null; }
         }
 
-        private static void ReadUrls(object item, FileScan scan)
+        internal static void ReadUrls(object item, FileScan scan)
         {
-            if (item is string) scan.ExtractUrls((string)item);
+            if (item is string) scan.ExtractUrls((string)item, jsonValue: true);
             else if (item is JsonMap)
             {
                 foreach (object value in ((JsonMap)item).Values) ReadUrls(value, scan);
@@ -89,7 +89,15 @@ namespace DevShield
                     continue;
                 }
                 foreach (var pair in declarations)
-                    scan.Add(Resolve(pair.Key, pair.Value as string));
+                {
+                    var resolved = Resolve(pair.Key, pair.Value as string);
+                    if (resolved == null && pair.Key.Length <= MaxName && PackageName.IsMatch(pair.Key))
+                    {
+                        PackageFormats.CheckName(scan, "npm", pair.Key);
+                        LockedDeclarations.Declare(scan.Report, pair.Key, pair.Value as string);
+                    }
+                    scan.Add(resolved);
+                }
             }
         }
 
@@ -103,7 +111,11 @@ namespace DevShield
             foreach (string phase in Lifecycle)
             {
                 string script = Field(scripts, phase);
-                if (script != null) InstallSignals.Examine(script, phase, label, scan);
+                if (script != null)
+                {
+                    InstallSignals.Examine(script, phase, label, scan);
+                    ExternalScripts.Track(script, scan);
+                }
                 else if (scripts.ContainsKey(phase)) scan.Report.Warning = Invalid;
             }
         }
@@ -114,8 +126,12 @@ namespace DevShield
             if (root.TryGetValue("packages", out entries))
             {
                 if (!(entries is JsonMap)) { scan.Report.Warning = Invalid; return; }
+                object metadata;
+                var packages = (JsonMap)entries;
+                if (packages.TryGetValue("", out metadata) && !(metadata is JsonMap))
+                    scan.Report.Warning = Invalid;
                 // O lock v2 repete a árvore legada em dependencies. Só packages informa o local real.
-                foreach (var pair in (JsonMap)entries)
+                foreach (var pair in packages)
                 {
                     const string prefix = "/node_modules/";
                     string path = "/" + pair.Key.Replace('\\', '/');
@@ -125,14 +141,16 @@ namespace DevShield
                     if (item == null) { scan.Report.Warning = Invalid; continue; }
                     if (item.ContainsKey("link") && true.Equals(item["link"])) continue;
                     string name = Field(item, "name") ?? path.Substring(index + prefix.Length);
-                    RecordResolved(scan, item, name);
+                    var package = RecordResolved(scan, item, name);
+                    if (package != null && pair.Key == "node_modules/" + package.Name)
+                        RecordDirect(scan, item, package, metadata as JsonMap);
                 }
             }
-            else if (root.ContainsKey("dependencies")) ReadLegacy(root, scan);
+            else if (root.ContainsKey("dependencies")) ReadLegacy(root, scan, true);
             else scan.Report.Warning = Invalid;
         }
 
-        private static void ReadLegacy(JsonMap root, FileScan scan)
+        private static void ReadLegacy(JsonMap root, FileScan scan, bool direct)
         {
             object entries;
             if (!root.TryGetValue("dependencies", out entries)) return;
@@ -142,17 +160,39 @@ namespace DevShield
             {
                 var item = pair.Value as JsonMap;
                 if (item == null) { scan.Report.Warning = Invalid; continue; }
-                RecordResolved(scan, item, pair.Key);
-                ReadLegacy(item, scan);
+                var package = RecordResolved(scan, item, pair.Key);
+                if (direct && package != null && package.Name == pair.Key) RecordDirect(scan, item, package, null);
+                ReadLegacy(item, scan, false);
             }
         }
 
-        private static void RecordResolved(FileScan scan, JsonMap item, string name)
+        private static void RecordDirect(FileScan scan, JsonMap item, Package package, JsonMap metadata)
+        {
+            string url = Field(item, "resolved");
+            if (item.ContainsKey("resolved") && (url == null || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+                return;
+            if (item.ContainsKey("name") && Field(item, "name") != package.Name) return;
+            string constraint = null;
+            if (metadata != null)
+            {
+                foreach (string group in Groups)
+                {
+                    var declarations = PackageFormats.Field(metadata, group) as JsonMap;
+                    if (declarations == null || !declarations.ContainsKey(package.Name)) continue;
+                    if (constraint != null || Field(declarations, package.Name) == null) return;
+                    constraint = Field(declarations, package.Name);
+                }
+                if (constraint == null) return;
+            }
+            LockedDeclarations.Record(scan.Report, package, constraint);
+        }
+
+        private static Package RecordResolved(FileScan scan, JsonMap item, string name)
         {
             var package = Resolve(name, Field(item, "version"));
             scan.Add(package);
             var url = Field(item, "resolved");
-            if (package == null || String.IsNullOrEmpty(url)) return;
+            if (package == null || String.IsNullOrEmpty(url)) return package;
             System.Collections.Generic.HashSet<string> owners;
             if (!scan.Report.ResolvedOwners.TryGetValue(url, out owners))
             {
@@ -160,9 +200,10 @@ namespace DevShield
                 scan.Report.ResolvedOwners.Add(url, owners);
             }
             owners.Add(package.Key);
+            return package;
         }
 
-        private static Package Resolve(string name, string version)
+        internal static Package Resolve(string name, string version)
         {
             if (version != null && version.StartsWith("npm:", StringComparison.Ordinal))
             {

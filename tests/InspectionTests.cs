@@ -49,9 +49,17 @@ namespace DevShield
                 });
                 Check.Equal(1, retry.Run(null, CancellationToken.None).Result.Alerts.Count, "Alerta confirmado pelo OSV");
                 online = false;
-                var stale = retry.Run(null, CancellationToken.None);
+                var stale = retry.Run(null, CancellationToken.None, preview =>
+                    Check.Equal(0, preview.Result.Alerts.Count, "Não atribuir à prévia local uma confirmação do OSV anterior"));
                 Check.Equal(1, stale.Result.Alerts.Count, "Preservar avisos conhecidos durante falha");
                 Check.True(stale.OsvStatus.Contains("anterior"), "Sinalizar dados antigos");
+                Check.True(stale.UsingPrevious, "Marcar dados anteriores também para exportação");
+                Check.True(ActivityEntry.FromAlert(stale.Result.Alerts[0], true).Detail.Contains("anterior"),
+                    "O alerta copiado precisa identificar o uso do cache");
+                var notified = new AlertChanges();
+                notified.Update(stale.Result);
+                notified.Update(new ScanResult(), null, true);
+                Check.Equal(0, notified.Update(stale.Result), "A prévia não reativa alertas do OSV já notificados");
                 File.Delete(Path.Combine(root.FullName, "requirements.txt"));
                 Check.Equal(0, retry.Run(null, CancellationToken.None).Result.Alerts.Count, "Remover alerta de pacote ausente");
                 VerifyResolvedLinks(root.FullName);
@@ -67,14 +75,14 @@ namespace DevShield
                 ""node_modules/pkg-a"":{""version"":""1.2.3"",""resolved"":""https://unit.invalid/one?key=hidden""},
                 ""node_modules/pkg-b"":{""version"":""4.5.6"",""resolved"":""https://unit.invalid/two""}}}";
             index.Files[path] = FileAnalyzer.Analyze(path, template);
-            var before = ScanResult.Create(index, u => true, null);
+            var before = ScanResult.Create(index, u => FeedSource.URLhaus, null);
             Check.Equal(2, before.Alerts.Count, "Distinguir links de pacotes diferentes no mesmo lockfile");
             Check.True(before.Alerts.Exists(a => a.Issue.Package.Contains("pkg-a@1.2.3")), "Mostrar o pacote afetado");
             Check.True(!before.Alerts.Exists(a => a.Identity.Contains("hidden")), "Omitir parâmetros na identidade");
             var notices = new AlertChanges();
             notices.Update(before);
             index.Files[path] = FileAnalyzer.Analyze(path, template.Replace("hidden", "changed"));
-            Check.Equal(1, notices.Update(ScanResult.Create(index, u => true, null)), "Avisar se o link detectado mudar");
+            Check.Equal(1, notices.Update(ScanResult.Create(index, u => FeedSource.URLhaus, null)), "Avisar se o link detectado mudar");
         }
     }
 }

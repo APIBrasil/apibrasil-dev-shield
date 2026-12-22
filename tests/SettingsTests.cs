@@ -22,20 +22,37 @@ namespace DevShield
                     "Chave não pode aparecer em texto claro");
                 Check.Equal(settings.Key, store.Load().Key, "Proteção por usuário do Windows");
                 Check.True(store.Load().Osv, "Preferência do OSV persistida");
+                DropsObsoletePreferences(store, settings.Key);
                 var sample = Path.Combine(directory, "urls.txt");
                 File.WriteAllText(sample, "https://unit.invalid/download");
                 store.Import(sample);
-                Check.True(UrlhausList.Load(store.ListPath).Contains("https://unit.invalid/download"), "Importar lista");
+                Check.True(FeedList.Load(store.ListPath).Contains("https://unit.invalid/download"), "Importar lista");
                 File.WriteAllText(sample, "inválida");
                 bool rejected = false;
                 try { store.Import(sample); } catch (InvalidDataException) { rejected = true; }
                 Check.True(rejected, "Recusar lista inválida");
-                Check.True(UrlhausList.Load(store.ListPath).Count == 1, "Falha mantém a última lista");
+                Check.True(FeedList.Load(store.ListPath).Count == 1, "Falha mantém a última lista");
                 Check.True(store.ReserveDownload() && !store.ReserveDownload(), "Intervalo de cinco minutos");
                 File.WriteAllText(Path.Combine(directory, "settings.json"), "{");
                 Check.True(!store.Load().Osv && store.ReadError, "Erro de configuração desliga consultas");
             }
             finally { Directory.Delete(directory, true); }
+        }
+
+        private static void DropsObsoletePreferences(SettingsStore store, string key)
+        {
+            string path = Path.Combine(store.DataDirectory, "settings.json");
+            string previous = File.ReadAllText(path);
+            string extras = @"""HashList"":""old"",""YaraTool"":""old"",""YaraRules"":""old"",""VaultFolder"":""old"",";
+            File.WriteAllText(path, previous.Insert(1, extras));
+            var loaded = store.Load();
+            Check.True(!store.ReadError && loaded.Osv && loaded.Key == key && loaded.Folder == store.DataDirectory,
+                "A atualização preserva as preferências válidas e a chave protegida");
+            store.Save(loaded);
+            string saved = File.ReadAllText(path);
+            Check.True(!saved.Contains("HashList") && !saved.Contains("YaraTool") &&
+                       !saved.Contains("YaraRules") && !saved.Contains("VaultFolder"),
+                "Não guardar caminhos de opções descontinuadas");
         }
     }
 }

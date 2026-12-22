@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 
 namespace DevShield
@@ -24,11 +25,50 @@ namespace DevShield
                 WatchActualChanges(folder);
                 WatchDirectoryMoves(folder);
                 IgnoreDeletionOfUnrelatedFiles(folder);
+                IgnoreRenamesOutsideCoverage(folder);
                 SourcesAreOptional(folder);
+                ReadsSmallFilesWithoutFullBuffers(folder);
             }
             finally
             {
                 Directory.Delete(folder, true);
+            }
+        }
+
+        private static void ReadsSmallFilesWithoutFullBuffers(string folder)
+        {
+            var root = Directory.CreateDirectory(Path.Combine(folder, "text")).FullName;
+            string path = Path.Combine(root, "requirements.txt");
+            var index = new FolderIndex(root);
+            File.WriteAllText(path, "");
+            index.Update(null, CancellationToken.None);
+            Check.Equal(FileAnalyzer.Fingerprint(""), index.Files[path].Digest, "Incluir arquivos vazios");
+            foreach (var encoding in new Encoding[] { new UTF8Encoding(false), Encoding.UTF8, Encoding.Unicode })
+            {
+                foreach (int length in new[] { 2, 127, 128, 129, 4095, 4096 })
+                {
+                    string text = "#" + new string('x', length - 2) + "ação\nsample==1.0";
+                    File.WriteAllText(path, text, encoding);
+                    index.Update(new[] { path }, CancellationToken.None);
+                    Check.Equal(FileAnalyzer.Fingerprint(text), index.Files[path].Digest,
+                        "Preservar caracteres multibyte e BOM ao ajustar a leitura");
+                    Check.Equal("1.0", index.Files[path].Packages.Single().Version, "Ler até a última linha");
+                }
+            }
+            string source = Path.Combine(root, "app.js");
+            File.WriteAllText(source, "const n = 1;");
+            using (var stream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 128))
+            {
+                index.ReadOpened(source, stream);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                const int samples = 16;
+                for (int i = 0; i < samples; i++)
+                {
+                    stream.Position = 0;
+                    index.ReadOpened(source, stream);
+                }
+                long bytes = (GC.GetAllocatedBytesForCurrentThread() - start) / samples;
+                Check.True(bytes < 12 * 1024, "Evitar buffers de 4 KiB de bytes e 8 KiB de caracteres por fonte curta. Bytes por leitura " + bytes);
             }
         }
 
@@ -93,6 +133,26 @@ namespace DevShield
             File.Delete(manifest);
         }
 
+        // Uma troca de lote de artefatos não deve antecipar ou perder a leitura de um manifesto.
+        private static void IgnoreRenamesOutsideCoverage(string folder)
+        {
+            string manifest = Path.Combine(folder, "package.json");
+            var outputs = Enumerable.Range(0, 50).Select(i => Path.Combine(folder, "app-" + i + ".dll")).ToArray();
+            foreach (var path in outputs) File.WriteAllText(path, "fixture");
+            using (var watch = new FolderChanges(folder))
+            {
+                foreach (var path in outputs) File.Move(path, path + ".old");
+                string[] changes = null;
+                Check.True(!SpinWait.SpinUntil(() => watch.TryTake(out changes), 1000),
+                    "Renomeações fora da cobertura não iniciam uma leitura");
+                File.WriteAllText(manifest, "{}");
+                Check.True(SpinWait.SpinUntil(() => watch.TryTake(out changes), 8000) &&
+                    changes != null && changes.Length == 1 && changes[0] == manifest,
+                    "O manifesto continua monitorado após as renomeações");
+            }
+            File.Delete(manifest);
+        }
+
         private static void ReconcileProject(string folder)
         {
             var nested = Directory.CreateDirectory(Path.Combine(folder, "app", "deps")).FullName;
@@ -153,7 +213,7 @@ namespace DevShield
             var package = data.Packages.Single();
             var ids = new System.Collections.Generic.Dictionary<string, string[]>();
             ids.Add(package.Key, new[] {"MAL-2026-12", "GHSA-test"});
-            var expanded = ScanResult.Create(index, u => u.EndsWith("do-not-log"), ids);
+            var expanded = ScanResult.Create(index, u => u.EndsWith("do-not-log") ? FeedSource.URLhaus : FeedSource.None, ids);
             Check.Equal(4, expanded.Alerts.Count, "Exibir URL, pacote malicioso, vulnerabilidade e sinal local");
             Check.True(expanded.Alerts.Count(a => a.Issue.Level == "Crítico") == 2, "Priorizar MAL e URL");
             Check.True(expanded.Alerts.All(a => !a.Issue.Detail.Contains("secret")), "Não divulgar parâmetros");

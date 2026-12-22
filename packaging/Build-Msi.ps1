@@ -4,21 +4,26 @@ Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $root 'dist'
-$version = '0.1.0'
+$exe = Join-Path $dist 'DevShield.exe'
+$version = [Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3)
+$upgradeCode = '{ABD39C35-2C44-489C-8567-C62554F86C36}'
 $productName = 'APIBrasil Dev Shield'
 $packageName = "APIBrasil-Dev-Shield-$version.msi"
 
 # A ordem no gabinete deve corresponder a File.Sequence.
 $payload = [ordered]@{
-    DevShieldExe = Get-Item -LiteralPath (Join-Path $dist 'DevShield.exe')
+    DevShieldExe = Get-Item -LiteralPath $exe
     LicenseFile = Get-Item -LiteralPath (Join-Path $root 'LICENSE')
-    ReadmeFile = Get-Item -LiteralPath (Join-Path $root 'README.md')
+    ReadmeFile = Get-Item -LiteralPath (Join-Path $root 'docs\guia\README.md')
 }
 
 foreach ($inputFile in $payload.Values) {
     if ($inputFile -isnot [IO.FileInfo] -or !$inputFile.Length) {
         throw "Arquivo de entrada inválido ou vazio em $($inputFile.FullName)."
     }
+}
+if ($payload.DevShieldExe.VersionInfo.FileVersion -ne "$version.0") {
+    throw "Compile o DevShield.exe na versão $version.0 antes de gerar o MSI."
 }
 
 function New-PayloadCabinet([string]$Directory) {
@@ -50,6 +55,8 @@ function New-PayloadCabinet([string]$Directory) {
 function Initialize-MsiDatabase {
     $schema = @(
         'CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` CHAR(0) NOT NULL LOCALIZABLE PRIMARY KEY `Property`)'
+        'CREATE TABLE `Upgrade` (`UpgradeCode` CHAR(38) NOT NULL, `VersionMin` CHAR(20), `VersionMax` CHAR(20), `Language` CHAR(255), `Attributes` SHORT NOT NULL, `Remove` CHAR(255), `ActionProperty` CHAR(72) NOT NULL PRIMARY KEY `UpgradeCode`, `VersionMin`, `VersionMax`, `Language`, `Attributes`)'
+        'CREATE TABLE `LaunchCondition` (`Condition` CHAR(255) NOT NULL, `Description` CHAR(255) NOT NULL LOCALIZABLE PRIMARY KEY `Condition`)'
         'CREATE TABLE `Directory` (`Directory` CHAR(72) NOT NULL, `Directory_Parent` CHAR(72), `DefaultDir` CHAR(255) NOT NULL LOCALIZABLE PRIMARY KEY `Directory`)'
         'CREATE TABLE `Component` (`Component` CHAR(72) NOT NULL, `ComponentId` CHAR(38), `Directory_` CHAR(72) NOT NULL, `Attributes` SHORT NOT NULL, `Condition` CHAR(255), `KeyPath` CHAR(72) PRIMARY KEY `Component`)'
         'CREATE TABLE `Feature` (`Feature` CHAR(38) NOT NULL, `Feature_Parent` CHAR(38), `Title` CHAR(64) LOCALIZABLE, `Description` CHAR(255) LOCALIZABLE, `Display` SHORT, `Level` SHORT NOT NULL, `Directory_` CHAR(72), `Attributes` SHORT NOT NULL PRIMARY KEY `Feature`)'
@@ -111,13 +118,21 @@ function Set-PackageMetadata {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($summary)
 
     # ALLUSERS ausente seleciona o contexto por usuário. O código do produto identifica esta versão.
-    Add-MsiRecord Property 'ProductCode','{BCE08FCB-6437-45A4-A023-AF11D9C06DCB}'
-    Add-MsiRecord Property 'UpgradeCode','{ABD39C35-2C44-489C-8567-C62554F86C36}'
+    Add-MsiRecord Property 'ProductCode',([guid]::NewGuid().ToString('B').ToUpperInvariant())
+    Add-MsiRecord Property 'UpgradeCode',$upgradeCode
     Add-MsiRecord Property 'ProductName',$productName
     Add-MsiRecord Property 'ProductVersion',$version
     Add-MsiRecord Property 'ProductLanguage','1046'
     Add-MsiRecord Property 'Manufacturer','APIBrasil'
     Add-MsiRecord Property 'ARPNOMODIFY','1'
+
+    # As duas detecções precisam chegar à sequência de execução mesmo quando há interface.
+    Add-MsiRecord Property 'SecureCustomProperties','DEVSHIELD_OLDER;DEVSHIELD_SAME_OR_NEWER'
+    Add-MsiRecord Upgrade $upgradeCode,$null,$version,$null,0,$null,'DEVSHIELD_OLDER'
+    $onlyDetect = 2
+    $includeMinimum = 256
+    Add-MsiRecord Upgrade $upgradeCode,$version,$null,$null,($onlyDetect -bor $includeMinimum),$null,'DEVSHIELD_SAME_OR_NEWER'
+    Add-MsiRecord LaunchCondition 'Installed OR NOT DEVSHIELD_SAME_OR_NEWER','Já existe uma versão igual ou mais recente do [ProductName] neste perfil.'
 }
 
 function Add-Application([string]$Directory) {
@@ -157,6 +172,8 @@ function Add-Application([string]$Directory) {
 
 function Add-InstallationSequence {
     $actions = [ordered]@{
+        FindRelatedProducts = 25
+        LaunchConditions = 100
         CostInitialize = 800
         FileCost = 900
         CostFinalize = 1000
@@ -172,6 +189,10 @@ function Add-InstallationSequence {
         RegisterProduct = 6100
         PublishFeatures = 6300
         PublishProduct = 6400
+        # A versão 0.1.0 limpa Run quando o componente é removido. Registrar a nova
+        # referência antes de retirar o produto antigo mantém o componente instalado.
+        InstallExecute = 6500
+        RemoveExistingProducts = 6550
         InstallFinalize = 6600
     }
     foreach ($action in $actions.GetEnumerator()) {
@@ -181,10 +202,10 @@ function Add-InstallationSequence {
     # também impede que a linha de comando redirecione as gravações para Run.
     $removing = '(?Application=3) AND ($Application=2)'
     $writing = '($Application=3) AND (StartupCleanupPath="Software\APIBrasil\DevShield")'
-    Add-MsiRecord InstallExecuteSequence 'SelectStartupForRemoval',$removing,2500
+    Add-MsiRecord InstallExecuteSequence 'SelectStartupForRemoval',"$removing AND NOT UPGRADINGPRODUCTCODE",2500
     Add-MsiRecord InstallExecuteSequence 'RemoveRegistryValues',$removing,2600
     Add-MsiRecord InstallExecuteSequence 'WriteRegistryValues',$writing,5000
-    foreach ($action in 'CostInitialize','FileCost','CostFinalize') {
+    foreach ($action in 'FindRelatedProducts','LaunchConditions','CostInitialize','FileCost','CostFinalize') {
         Add-MsiRecord InstallUISequence $action,$null,$actions[$action]
     }
     Add-MsiRecord InstallUISequence 'ExecuteAction',$null,1300
@@ -207,7 +228,7 @@ try {
         if ($null -ne $database) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database) }
         [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
     }
-    Copy-Item -LiteralPath $package -Destination $dist -Force
+    [IO.File]::Copy($package, (Join-Path $dist $packageName), $false)
     Write-Output "MSI gerado em $(Join-Path $dist $packageName)"
 } finally {
     if ($staging.Parent.FullName -eq $dist -and $staging.Name -match '^msi-[a-f0-9]{32}$') {

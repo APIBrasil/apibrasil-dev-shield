@@ -52,7 +52,11 @@ namespace DevShield
 
         private void Queue(string path, bool full)
         {
-            if (!full && !FileAnalyzer.Supports(path)) return;
+            if (full && GitEnvironment.IsScratch(path)) return;
+            if (!full && !EnvironmentFiles.Related(path) && !FileAnalyzer.Supports(path) &&
+                !ExternalScripts.Candidate(path)) return;
+            if (full && path.IndexOf(@"\.git\", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                !path.EndsWith(@"\.git\hooks", StringComparison.OrdinalIgnoreCase)) return;
             if (path.Length > 0 && path.Split('\\').Any(FolderIndex.IgnoredDirectory)) return;
             lock (pending)
             {

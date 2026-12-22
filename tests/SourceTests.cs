@@ -15,6 +15,24 @@ namespace DevShield
     {
         private const string Row = "\"42\",\"2026-12-22 01:02:03\",\"https://site.invalid/Ab,c?i=2\",\"online\",\"\",\"malware_download\",\"one,two\",\"https://report.invalid/url/42/\",\"bot\"";
 
+        // Somente sob demanda, sem abrir os endereços nem substituir as listas do monitor.
+        public static void CheckPublicDownloads(bool packages = false)
+        {
+            foreach (var source in FeedCatalog.All)
+            {
+                if (source == FeedSource.URLhaus || (source.Ecosystem() != null) != packages) continue;
+                string path = Path.GetTempFileName();
+                try
+                {
+                    int count = FeedList.Download(source, null, path, CancellationToken.None, SourceHttp.Client);
+                    var list = FeedList.Load(path, CancellationToken.None, source);
+                    Check.Equal(count, list.Count, "Reabrir a lista completa de " + source.Label());
+                    Console.WriteLine("{0} · {1} {2} · {3} linhas ignoradas", source.Label(), count, source.Unit(count), list.Skipped);
+                }
+                finally { File.Delete(path); }
+            }
+        }
+
         public static void Run()
         {
             string path = Path.GetTempFileName();
@@ -38,17 +56,17 @@ namespace DevShield
             var stub = new FakeServer();
             using (var client = new HttpClient(stub))
             {
-                Action download = () => UrlhausList.Download("key-secret", path, CancellationToken.None, client);
+                Action download = () => FeedList.Download(FeedSource.URLhaus, "key-secret", path, CancellationToken.None, client);
                 int calls = 0;
                 stub.Reply = request => { calls++; return Ok(Row); };
-                ExpectFailure(() => UrlhausList.Download("../key-secret?x=y", path, CancellationToken.None, client),
+                ExpectFailure(() => FeedList.Download(FeedSource.URLhaus, "../key-secret?x=y", path, CancellationToken.None, client),
                     "Chave não pode alterar o caminho");
                 Check.Equal(0, calls, "Rejeitar chave inválida antes da rede");
                 using (var cancel = new CancellationTokenSource())
                 {
                     bool cancelled = false;
                     stub.Reply = request => { cancel.Cancel(); return Ok(Row); };
-                    try { UrlhausList.Download("key-secret", path, cancel.Token, client); }
+                    try { FeedList.Download(FeedSource.URLhaus, "key-secret", path, cancel.Token, client); }
                     catch (OperationCanceledException) { cancelled = true; }
                     Check.True(cancelled, "Cancelar atualização antes da gravação");
                 }
@@ -85,10 +103,10 @@ namespace DevShield
                 download();
                 Check.Equal("https://urlhaus-api.abuse.ch/v2/files/exports/key-secret/recent.csv",
                     stub.LastUrl, "O segredo só é usado no endereço oficial");
-                Check.True(UrlhausList.Load(path).Contains("https://site.invalid/Ab,c?i=2"), "Atualização verificada");
+                Check.True(FeedList.Load(path).Contains("https://site.invalid/Ab,c?i=2"), "Atualização verificada");
                 File.Delete(path);
                 download();
-                Check.Equal(1, UrlhausList.Load(path).Count, "Primeira atualização não exige lista anterior");
+                Check.Equal(1, FeedList.Load(path).Count, "Primeira atualização não exige lista anterior");
             }
         }
 
@@ -204,7 +222,7 @@ namespace DevShield
                 "  # https://comment.invalid/\r\n\n" + Row + "\n" + Row + "\n" +
                 "43,2026-12-22 01:02:04,http://host.invalid/test,offline,,,,,\n" +
                 "https://example.invalid/a,b?c=d\n", Encoding.UTF8);
-            var list = UrlhausList.Load(path);
+            var list = FeedList.Load(path);
             Check.Equal(3, list.Count, "Mistura de TXT e CSV, sem duplicatas");
             Check.True(list.Contains("https://site.invalid/Ab,c?i=2"), "CSV mantém vírgula entre aspas");
             Check.True(list.Contains("http://host.invalid/test"), "CSV sem aspas");
@@ -220,7 +238,7 @@ namespace DevShield
             foreach (string text in new[] { "", "# nenhum dado", "<html>invalid key</html>", "\"1\",\"data\",\"https://bad.invalid/path" })
             {
                 File.WriteAllText(path, text);
-                ExpectFailure(() => UrlhausList.Load(path), "Lista vazia ou inválida não confirma cobertura");
+                ExpectFailure(() => FeedList.Load(path), "Lista vazia ou inválida não confirma cobertura");
             }
         }
 
