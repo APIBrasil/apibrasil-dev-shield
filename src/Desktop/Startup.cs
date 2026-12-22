@@ -12,6 +12,7 @@ namespace DevShield
 
         public static bool Enabled()
         {
+            if (WindowsPackage.Current.HasIdentity) return false;
             using (var key = Registry.CurrentUser.OpenSubKey(Path))
                 return key != null && String.Equals(key.GetValue(Name) as string, Command,
                                                      StringComparison.OrdinalIgnoreCase);
@@ -19,7 +20,7 @@ namespace DevShield
 
         public static void Update(bool enabled)
         {
-            if (enabled == Enabled()) return;
+            if (WindowsPackage.Current.HasIdentity || enabled == Enabled()) return;
             using (var key = Registry.CurrentUser.CreateSubKey(Path))
             {
                 if (enabled) key.SetValue(Name, Command, RegistryValueKind.String);

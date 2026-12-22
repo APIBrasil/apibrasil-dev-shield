@@ -68,3 +68,9 @@ jobs:
           gh release create "v$version" @downloads --target $env:GITHUB_SHA --latest `
             --title "APIBrasil Dev Shield $version para Windows" --generate-notes `
             --notes 'Abra DevShield.exe sem instalar, use o MSI para instalar ou extraia o ZIP portátil com o guia e a licença. Requer Windows com .NET Framework 4.8 ou superior.'
+
+  store:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/store-msix.yml

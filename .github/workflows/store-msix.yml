@@ -1,0 +1,61 @@
+name: Pacote para a Microsoft Store
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    if: github.ref == 'refs/heads/stable'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Conferir o EXE publicado neste commit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tags = @(git tag --points-at HEAD --list 'v*' | Where-Object { $_ -cmatch '^v\d+\.\d+\.\d+$' })
+          if ($LASTEXITCODE -ne 0 -or $tags.Count -ne 1) { throw 'A stable precisa de uma única release para este commit.' }
+          $release = gh release view $tags[0] --json assets,isDraft,isPrerelease,targetCommitish | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.isDraft -or $release.isPrerelease -or
+              $release.targetCommitish -ne $env:GITHUB_SHA) { throw 'A release precisa apontar para este commit da stable.' }
+          gh release download $tags[0] --pattern DevShield.exe --dir dist
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao baixar o EXE da release.' }
+          $hash = (Get-FileHash -LiteralPath dist/DevShield.exe -Algorithm SHA256).Hash
+          $asset = $release.assets | Where-Object name -CEQ 'DevShield.exe'
+          if ($asset.digest -ne "sha256:$hash") { throw 'O hash do EXE diverge da release.' }
+          .\tests\SignatureTests.ps1
+
+      - name: Montar e testar o MSIX
+        id: package
+        shell: pwsh
+        env:
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+          STORE_DISPLAY_NAME: ${{ vars.STORE_DISPLAY_NAME }}
+        run: |
+          if (!$env:STORE_IDENTITY_NAME -and !$env:STORE_PUBLISHER -and
+              !$env:STORE_PUBLISHER_DISPLAY_NAME -and !$env:STORE_DISPLAY_NAME) {
+            .\packaging\Build-Store.ps1 -TestPackage
+            'MSIX de teste validado. Configure a identidade do Partner Center para gerar o pacote de envio.' >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            .\packaging\Build-Store.ps1
+            'upload=true' >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Guardar o pacote para envio pelo Partner Center
+        if: steps.package.outputs.upload == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DevShield-Microsoft-Store
+          path: dist/Store/*.msix
+          if-no-files-found: error

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -7,6 +9,7 @@ namespace DevShield
 {
     internal sealed class Preferences : Form
     {
+        private const string PrivacyPolicy = "https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/docs/privacidade.md";
         private readonly CheckBox startup, osv, extensions;
         private readonly TextBox key;
         private readonly Label note, keyLabel, description;
@@ -15,23 +18,37 @@ namespace DevShield
         private readonly Button import;
         private readonly FeedUpdater updater;
         internal readonly Button Download;
-        public bool AutoStart { get { return startup.Checked; } }
+        internal Action<string> Navigate = url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        public bool AutoStart { get { return startup != null && startup.Checked; } }
         public bool WatchExtensions { get { return extensions.Checked; } }
         public bool Osv { get { return osv.Checked; } }
         public string AuthKey { get { return key.Text.Trim(); } }
         public event Func<bool> Saving;
 
-        public Preferences(FeedUpdater updater, Settings original, bool autoStart)
+        public Preferences(FeedUpdater updater, Settings original, bool autoStart, WindowsPackage package = null)
         {
             this.updater = updater;
             SuspendLayout();
-            var body = new DialogBody(this, "Fontes e ajustes", "\uE713", 704, columns: 2);
-            startup = Toggle(body, "Iniciar na bandeja quando eu entrar no Windows", autoStart);
+            var body = new DialogBody(this, "Fontes e ajustes", "\uE713", 768, columns: 2);
+            Control first;
+            if ((package ?? WindowsPackage.Current).HasIdentity)
+            {
+                first = Link(body, "Configurar a inicialização no Windows", "ms-settings:startupapps",
+                    "Não foi possível abrir os ajustes. No Windows, acesse Configurações > Aplicativos > Inicialização.", 0);
+                body.Paragraph("Ative o APIBrasil Dev Shield para iniciar na bandeja ao entrar no Windows.");
+            }
+            else
+            {
+                startup = Toggle(body, "Iniciar na bandeja quando eu entrar no Windows", autoStart);
+                first = startup;
+            }
             extensions = Toggle(body, @"Incluir extensões locais de %USERPROFILE%\.vscode\extensions", original.WatchExtensions);
             osv = Toggle(body, "Verificar CVEs com OSV, GitHub Advisory e CISA KEV", original.Osv);
             osv.AccessibleDescription = "O OSV recebe nome, versão e ecossistema, inclusive de pacotes privados. " +
                 "O GitHub recebe IDs públicos e fornece a lista da CISA.";
             body.Paragraph(osv.AccessibleDescription, 0, 32);
+            Link(body, "Política de privacidade", PrivacyPolicy,
+                "Não foi possível abrir a política. Confira o navegador padrão e tente de novo.", 32);
             body.Section("Listas de URLs e pacotes", true);
             body.Paragraph("Escolha uma lista para atualizar. O monitor usa todas as listas salvas neste computador.");
             for (int i = 0; i < choices.Length; i++)
@@ -68,8 +85,32 @@ namespace DevShield
             updater.Changed += ShowProgress;
             int last = Array.IndexOf(FeedCatalog.All, updater.PreferredSource());
             choices[Math.Max(0, last)].Checked = true;
-            ActiveControl = startup;
+            ActiveControl = first;
             ResumeLayout(true);
+        }
+
+        private LinkLabel Link(DialogBody body, string caption, string url, string failure, int indent)
+        {
+            var link = body.Row(new LinkLabel {
+                Text = caption, AutoSize = true, TabStop = true, Font = Theme.Face(10.5f, false),
+                LinkColor = Theme.Sky, ActiveLinkColor = Theme.Accent, VisitedLinkColor = Theme.Sky,
+                MinimumSize = new Size(0, 24), TextAlign = ContentAlignment.MiddleLeft
+            }, 4, indent);
+            var error = body.Paragraph(failure, 4, indent);
+            error.AccessibleRole = AccessibleRole.Alert;
+            error.ForeColor = Theme.Amber;
+            error.Visible = false;
+            link.LinkClicked += (s,e) => {
+                try { Navigate(url); error.Visible = false; }
+                catch (Exception ex)
+                {
+                    if (!(ex is Win32Exception || ex is InvalidOperationException ||
+                          ex is System.Security.SecurityException)) throw;
+                    error.Visible = true;
+                    body.ScrollControlIntoView(error);
+                }
+            };
+            return link;
         }
 
         private static CheckBox Toggle(DialogBody body, string label, bool value)

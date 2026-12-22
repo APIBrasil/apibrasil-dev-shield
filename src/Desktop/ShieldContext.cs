@@ -21,6 +21,7 @@ namespace DevShield
         internal Func<string, bool> ConfirmRepair { get; set; }
         private Preferences preferences;
         private ScanDialog scanDialog;
+        private bool scanNotice;
         private bool refreshList;
         private Settings settings;
         private FolderChanges changes;
@@ -79,8 +80,8 @@ namespace DevShield
                 tray = new NotifyIcon { Icon = View.Icon, Text = "APIBrasil Dev Shield",
                                         ContextMenuStrip = menu, Visible = true };
                 tray.DoubleClick += (s,e) => Open();
-                tray.BalloonTipClicked += (s,e) => { Open(); View.OpenNotification(); };
-                NewAlerts += added => tray.ShowBalloonTip(5000, "APIBrasil Dev Shield",
+                tray.BalloonTipClicked += (s,e) => OpenTrayNotice();
+                NewAlerts += added => ShowTrayNotice("APIBrasil Dev Shield",
                     added == 1 ? "Novo alerta. Abra o painel para revisar." :
                     added + " novos alertas. Abra o painel para revisar.", ToolTipIcon.Warning);
             }
@@ -122,13 +123,38 @@ namespace DevShield
 
         private void OpenScan()
         {
+            scanNotice = false;
             if (scanDialog == null)
             {
                 scanDialog = new ScanDialog(settings, store, options => new ManualScan(options, store, query, http));
+                scanDialog.BackgroundCompleted += NotifyScanResult;
                 scanDialog.FormClosed += (s,e) => scanDialog = null;
             }
             if (!scanDialog.Visible) scanDialog.Show(View);
             scanDialog.Activate();
+        }
+
+        private void NotifyScanResult(ManualScanResult result)
+        {
+            bool partial = result != null && result.Incomplete > 0;
+            string title = result == null ? "Falha na varredura" : partial ? "Leitura parcial" : "Varredura concluída";
+            string text = result == null ? "Abra Escanear para conferir o erro." :
+                result.Alerts.Count.ToString("N0") + (result.Alerts.Count == 1 ? " alerta." : " alertas.") +
+                " Abra Escanear para ver o resultado.";
+            ShowTrayNotice(title, text, result == null || partial ? ToolTipIcon.Warning : ToolTipIcon.Info, true);
+        }
+
+        private void ShowTrayNotice(string title, string text, ToolTipIcon icon, bool forScan = false)
+        {
+            scanNotice = forScan;
+            if (tray != null) tray.ShowBalloonTip(5000, title, text, icon);
+        }
+
+        internal void OpenTrayNotice()
+        {
+            Open();
+            if (scanNotice && scanDialog != null) OpenScan();
+            else View.OpenNotification();
         }
 
         private void ChooseFolder()
@@ -195,7 +221,7 @@ namespace DevShield
             View.Journal.Write("Atenção", "", "Pasta indisponível. Monitoramento pausado.");
             View.Notice("Confira o acesso à pasta e clique em Retomar, ou escolha outra pasta.");
             if (tray != null && !View.Visible)
-                tray.ShowBalloonTip(4000, "Monitoramento pausado", "Confira o acesso à pasta.", ToolTipIcon.Warning);
+                ShowTrayNotice("Monitoramento pausado", "Confira o acesso à pasta.", ToolTipIcon.Warning);
         }
 
         internal void TogglePause()

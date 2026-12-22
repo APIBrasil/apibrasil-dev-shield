@@ -12,8 +12,9 @@ namespace DevShield
         private readonly TextBox detail, powershell;
         private readonly CancellationTokenSource cancellation = new CancellationTokenSource();
 
-        public IntegrationDialog(Settings settings, SettingsStore store, string project)
+        public IntegrationDialog(Settings settings, SettingsStore store, string project, WindowsPackage package = null)
         {
+            string executable = (package ?? WindowsPackage.Current).CommandPath;
             bool git = project == null;
             SuspendLayout();
             if (git)
@@ -23,7 +24,7 @@ namespace DevShield
                 body.Paragraph("O comando procura segredos nas linhas adicionadas ao diff preparado pelo Git. " +
                     "Execute na raiz do repositório ou adicione ao hook pre-commit sem substituir os hooks existentes.");
                 var command = body.Output("Comando para o Git Bash", 104, true);
-                command.Text = GitCommand();
+                command.Text = GitCommand(executable);
                 body.Paragraph("No campo acima, use Ctrl+A para selecionar o comando e Ctrl+C para copiar.", 8);
                 body.Section("Códigos de saída", true);
                 body.Paragraph("0    O Dev Shield analisou o diff sem emitir alertas.", 8).ForeColor = Theme.Body;
@@ -44,7 +45,7 @@ namespace DevShield
                     "e só instala as dependências se o código de saída for zero.");
                 powershell = body.Output("Comando para o PowerShell", 128, true);
                 body.Paragraph("No campo acima, use Ctrl+A para selecionar o comando e Ctrl+C para copiar.", 8);
-                Shown += (s,e) => CheckProject(settings, store, project);
+                Shown += (s,e) => CheckProject(settings, store, project, executable);
             }
             var close = DialogFields.FooterButton(DialogFields.Footer(this), "Fechar", 124, primary: true);
             close.DialogResult = DialogResult.Cancel;
@@ -53,14 +54,14 @@ namespace DevShield
             ResumeLayout(true);
         }
 
-        private static string GitCommand()
+        private static string GitCommand(string executable)
         {
-            string shield = Application.ExecutablePath.Replace("'", "'\\''").Replace('\\', '/');
+            string shield = executable.Replace("'", "'\\''").Replace('\\', '/');
             return "set -o pipefail\r\ngit diff --cached --no-ext-diff --no-textconv --no-color -U0 | '" +
                 shield + "' --check-staged || exit 1";
         }
 
-        private async void CheckProject(Settings original, SettingsStore store, string folder)
+        private async void CheckProject(Settings original, SettingsStore store, string folder, string executable)
         {
             var settings = original.Copy();
             settings.Folder = folder;
@@ -85,7 +86,7 @@ namespace DevShield
                 }
                 if (result.Alerts.Count > 15) text.AppendLine("Selecione a pasta no painel para revisar os outros alertas.");
                 detail.Text = text.ToString();
-                powershell.Text = "$shield = '" + Application.ExecutablePath.Replace("'", "''") + "'\r\n" +
+                powershell.Text = "$shield = '" + executable.Replace("'", "''") + "'\r\n" +
                     "$check = Start-Process $shield -ArgumentList '--check', ('\"' + $PWD.Path + '\"') -Wait -PassThru -WindowStyle Hidden\r\n" +
                     "if ($check.ExitCode -eq 0) { npm ci --ignore-scripts }";
             }

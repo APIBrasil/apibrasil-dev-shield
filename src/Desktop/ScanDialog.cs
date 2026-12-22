@@ -21,11 +21,13 @@ namespace DevShield
         private readonly Panel options;
         private readonly ScanResultsPanel results;
         private readonly Button browse, close, manage, openPdf;
-        private readonly Label allDrives, policy, status;
+        private readonly Label allDrives, policy, status, guidance;
+        private const string TargetHint = "A varredura lê arquivos de projeto compatíveis e mantém a pasta monitorada.";
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 250 };
         private CancellationTokenSource pending;
         private ManualScan scan;
         private Task execution;
+        private bool stopping;
         private int revision;
         private string[] available = new string[0];
         internal readonly RadioButton Folder, Drive, Computer;
@@ -34,6 +36,7 @@ namespace DevShield
         internal readonly CheckBox Quarantine, Pdf, Osv;
         internal readonly Button StartScan;
         internal ManualScanResult Result { get; private set; }
+        internal event Action<ManualScanResult> BackgroundCompleted;
 
         internal ScanDialog(Settings original, SettingsStore store, Func<Settings, ManualScan> createScan)
         {
@@ -56,8 +59,7 @@ namespace DevShield
             browse = Theme.ButtonAt(options, "Procurar…", 566, 90, 152, glyph: "\uE838");
             Drives = Theme.Place(options, new DrivePicker(), 26, 93, 250, 36);
             allDrives = Theme.TextAt(options, "", 26, 90, 692, 39, 10.5f, Theme.Body);
-            Theme.TextAt(options, "A varredura lê arquivos de projeto compatíveis e mantém a pasta monitorada.",
-                26, 132, 692, 32, 10, Theme.Muted);
+            guidance = Theme.TextAt(options, TargetHint, 26, 132, 692, 32, 10, Theme.Muted);
 
             Osv = Toggle("Consultar CVEs e malware no OSV", 180, original.Osv);
             Osv.AccessibleDescription = "Envia nome, versão e ecossistema ao OSV, inclusive de pacotes privados.";
@@ -194,6 +196,7 @@ namespace DevShield
             foreach (Control item in options.Controls)
                 if (!(item is Label)) item.Enabled = false;
             StartScan.Enabled = manage.Enabled = false;
+            guidance.Text = "O X mantém a varredura em segundo plano. Clique em Escanear para acompanhar.";
             status.ForeColor = Theme.Sky;
             close.Text = close.AccessibleName = "Cancelar";
             close.Focus();
@@ -230,16 +233,20 @@ namespace DevShield
             }
             finally
             {
+                bool canceled = source.IsCancellationRequested;
                 pending = null;
                 source.Dispose();
                 if (!IsDisposed)
                 {
                     timer.Stop();
+                    guidance.Text = TargetHint;
                     options.Visible = status.Visible = Result == null;
                     results.Visible = Result != null;
                     foreach (Control item in options.Controls) item.Enabled = true;
                     manage.Enabled = StartScan.Enabled = close.Enabled = true;
                     close.Text = close.AccessibleName = "Fechar";
+                    if (!Visible && !stopping && !canceled && BackgroundCompleted != null)
+                        BackgroundCompleted(Result);
                 }
             }
         }
@@ -254,6 +261,7 @@ namespace DevShield
         internal async Task StopAsync()
         {
             if (pending == null) return;
+            stopping = true;
             CancelReading();
             await execution;
         }
@@ -283,7 +291,7 @@ namespace DevShield
             if (pending != null && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                CancelReading();
+                Hide();
             }
             base.OnFormClosing(e);
         }
