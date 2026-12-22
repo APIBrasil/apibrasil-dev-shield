@@ -1,0 +1,76 @@
+name: Relatar um erro
+description: Falha de interface, de desempenho, de leitura ou de documentação.
+title: "[Erro] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Encontrou uma vulnerabilidade no Dev Shield?** Não abra uma issue. Siga a [política de segurança](https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/SECURITY.md).
+
+        Esta issue é pública. Remova senhas, tokens, chaves e dados de clientes dos textos, logs e capturas.
+  - type: textarea
+    id: descricao
+    attributes:
+      label: O que aconteceu?
+      description: Descreva o erro e o que você esperava que acontecesse.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. Abra o Dev Shield e escolha a pasta...
+        2. Clique em...
+        3. O erro aparece quando...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Onde ocorre?
+      options:
+        - Visão geral e monitor da pasta
+        - Varredura manual (Escanear)
+        - Quarentena
+        - Reparo de dependência ou do .gitignore
+        - Fontes e ajustes
+        - Logs ao vivo ou Histórico
+        - Relatório em PDF
+        - Instalação ou atualização
+        - Documentação
+        - Outro
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do Dev Shield
+      description: Confira antes se o erro ainda ocorre na versão mais recente.
+      placeholder: "Ex.: 0.4.4"
+    validations:
+      required: true
+  - type: dropdown
+    id: pacote
+    attributes:
+      label: Como você usa o programa?
+      options:
+        - DevShield.exe
+        - Instalador MSI
+        - ZIP portátil
+        - Compilação local
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versão do Windows
+      placeholder: "Ex.: Windows 11 24H2"
+    validations:
+      required: true
+  - type: textarea
+    id: anexos
+    attributes:
+      label: Logs e capturas de tela
+      description: Opcional. Arraste as imagens para cá ou cole o trecho do log, sem dados sensíveis.

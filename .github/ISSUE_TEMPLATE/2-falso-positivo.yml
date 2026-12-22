@@ -1,0 +1,54 @@
+name: Relatar um falso positivo
+description: O Dev Shield mostrou um alerta para algo que não oferece risco.
+title: "[Falso positivo] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Esta issue é pública. Troque credenciais, nomes de pacotes privados e dados de clientes por valores fictícios.
+
+        Encontrou uma forma de **esconder** do scanner um pacote malicioso ou uma credencial? Não abra uma issue. Siga a [política de segurança](https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área do alerta
+      options:
+        - Dependências e CVEs
+        - Nomes parecidos
+        - Scripts externos
+        - Credenciais
+        - Agentes de IA e MCP
+        - Git e GitHub Actions
+        - Extensões do VS Code
+        - Docker
+        - URLs
+        - Outra
+    validations:
+      required: true
+  - type: textarea
+    id: alerta
+    attributes:
+      label: Texto do alerta
+      description: Copie o título, o nível e o motivo exibidos nos detalhes.
+    validations:
+      required: true
+  - type: textarea
+    id: trecho
+    attributes:
+      label: Trecho que gerou o alerta
+      description: Informe o nome do arquivo e um exemplo mínimo com valores fictícios.
+    validations:
+      required: true
+  - type: textarea
+    id: motivo
+    attributes:
+      label: Por que não há risco?
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do Dev Shield
+      placeholder: "Ex.: 0.4.4"
+    validations:
+      required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Relatar uma vulnerabilidade
+    url: https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/SECURITY.md
+    about: Não abra uma issue pública. Veja como enviar o relato por e-mail.
+  - name: Consultar o guia completo
+    url: https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/docs/guia/README.md
+    about: Instalação, varredura, quarentena, relatórios e fontes de dados.
