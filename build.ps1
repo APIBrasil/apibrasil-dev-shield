@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param([switch]$SkipMsi)
+param([switch]$SkipMsi, [string[]]$ReleaseTags = @())
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -22,7 +22,7 @@ try {
     & .\tests\VersionTests.ps1
     $lastRelease = (Get-Content -LiteralPath 'VERSION' -Raw).Trim()
     $packages = @(Get-ChildItem -LiteralPath 'dist' -Filter 'APIBrasil-Dev-Shield-*.msi' -File -Name)
-    $version = Get-ShieldVersion $lastRelease $packages -SkipMsi:$SkipMsi
+    $version = Get-ShieldVersion $lastRelease $packages -SkipMsi:$SkipMsi -ReleaseTags $ReleaseTags
     Write-Output "Compilando APIBrasil Dev Shield $version"
     Set-Content -LiteralPath 'obj\Version.cs' -Encoding Ascii -Value @(
         ('[assembly: System.Reflection.AssemblyVersion("{0}.0")]' -f $version)
@@ -40,6 +40,9 @@ try {
     if (!$SkipMsi) {
         & .\packaging\Build-Msi.ps1
         & .\tests\InstallerTests.ps1 -ExpectedVersion $version
+        $portable = "dist\APIBrasil-Dev-Shield-$version-portable.zip"
+        Compress-Archive -LiteralPath 'dist\DevShield.exe','LICENSE','docs\guia\README.md' -DestinationPath $portable -Force
+        & .\tests\PortableTests.ps1 -ExpectedVersion $version
         Set-Content -LiteralPath 'VERSION' -Encoding Ascii -Value $version.ToString()
     }
 } finally {

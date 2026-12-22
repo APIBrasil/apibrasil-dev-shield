@@ -4,7 +4,7 @@ O Dev Shield monitora os projetos de uma pasta local no Windows. A **Visão gera
 
 ## Instalar e usar
 
-1. No Windows com .NET Framework 4.8 ou superior, abra o instalador da nova versão, com o nome `APIBrasil-Dev-Shield-<versão>.msi`, e inicie **APIBrasil Dev Shield** pelo menu Iniciar. Para usar sem instalação, execute `DevShield.exe`.
+1. No Windows com .NET Framework 4.8 ou superior, [baixe a versão mais recente](https://github.com/jhowbhz/apibrasil-dev-shield/releases/latest). Para instalar, abra o MSI e inicie **APIBrasil Dev Shield** pelo menu Iniciar. Para usar sem instalação, abra `DevShield.exe` diretamente ou extraia o ZIP portátil e execute o programa na pasta extraída.
 2. Clique em **Escolher pasta** e selecione uma pasta local com os seus projetos.
 3. Em **Painel → Visão geral**, acompanhe os arquivos recentes durante a leitura inicial. Confira o rodapé para saber a hora da leitura, quais fontes estão disponíveis e se houve arquivos ignorados por erro ou limite.
 4. Selecione um alerta e clique em **Mostrar no Explorador** para abrir a pasta com o arquivo selecionado. Você também pode usar o botão direito na linha ou pressionar **Ctrl+Shift+E** na lista.
@@ -225,7 +225,7 @@ Crie uma pasta temporária vazia. Salve nela um arquivo `package.json` com o con
 
 ## Compilar e verificar
 
-No Windows com PowerShell 5.1 ou 7 e .NET Framework 4.8, execute `.\build.ps1`. O script compila com avisos tratados como erros, roda os testes locais e gera os arquivos em `dist`. Cada empacotamento incrementa o último número da maior versão entre `VERSION` e os instaladores locais. O script preserva os MSI anteriores e registra a versão em `VERSION` depois de validar o novo pacote.
+No Windows com PowerShell 5.1 ou 7 e .NET Framework 4.8, execute `.\build.ps1`. O script compila com avisos tratados como erros, roda os testes locais e gera o executável, o MSI e o ZIP portátil em `dist`. Cada empacotamento incrementa o último número da maior versão entre `VERSION` e os instaladores locais. O script preserva os MSI anteriores e registra a versão em `VERSION` depois de validar o instalador e o ZIP.
 
 Para compilar e testar sem gerar o instalador nem avançar a versão, use `.\build.ps1 -SkipMsi`. Não há restauração de pacotes de terceiros. Para testar opcionalmente a conectividade usando apenas o exemplo público do OSV, execute `.\obj\Tests.exe --osv-public-example`. Para validar as três fontes de CVEs com o exemplo público `lodash@4.17.20`, execute `.\obj\Tests.exe --public-cve`. Para testar os downloads em arquivos temporários, use `.\obj\Tests.exe --public-url-lists` para as três listas de URLs sem chave e `.\obj\Tests.exe --public-package-lists` para os dois manifestos da Datadog.
 

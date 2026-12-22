@@ -1,0 +1,57 @@
+name: Release do Windows
+
+on:
+  push:
+    branches: [main]
+
+# Cada build precisa enxergar a tag publicada pelo anterior.
+concurrency:
+  group: release-windows-main
+  queue: max
+
+jobs:
+  release:
+    if: github.event.deleted == false
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compilar, testar e validar os pacotes
+        shell: pwsh
+        run: |
+          $tags = @(git tag --list 'v*')
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao consultar as tags de versão.' }
+          .\build.ps1 -ReleaseTags $tags
+
+      - name: Publicar os três downloads no GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ([int]$env:GITHUB_RUN_ATTEMPT -gt 1) {
+            $existing = @(git tag --points-at HEAD --list 'v*')
+            if ($LASTEXITCODE -ne 0) { throw 'Falha ao verificar a publicação anterior.' }
+            foreach ($tag in $existing -cmatch '^v\d+\.\d+\.\d+$') {
+              $release = gh release view $tag --json isDraft,assets | ConvertFrom-Json
+              $previous = "APIBrasil-Dev-Shield-$($tag.Substring(1))"
+              if ($LASTEXITCODE -ne 0 -or $release.isDraft -or
+                  $release.assets.name -notcontains 'DevShield.exe' -or
+                  $release.assets.name -notcontains "$previous.msi" -or
+                  $release.assets.name -notcontains "$previous-portable.zip") {
+                throw "A tag $tag já existe, mas a publicação está incompleta. Confira o GitHub Releases."
+              }
+              Write-Output "A release $tag já foi publicada com os três downloads."
+              exit 0
+            }
+          }
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          $package = "dist/APIBrasil-Dev-Shield-$version"
+          $downloads = @('dist/DevShield.exe', "$package.msi", "$package-portable.zip")
+          gh release create "v$version" @downloads --target $env:GITHUB_SHA --latest `
+            --title "APIBrasil Dev Shield $version para Windows" --generate-notes `
+            --notes 'Abra DevShield.exe sem instalar, use o MSI para instalar ou extraia o ZIP portátil com o guia e a licença. Requer Windows com .NET Framework 4.8 ou superior.'
