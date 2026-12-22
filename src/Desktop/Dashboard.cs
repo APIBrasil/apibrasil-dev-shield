@@ -69,9 +69,8 @@ namespace DevShield
             tips.SetToolTip(logTab, "Logs ao vivo (Ctrl+L)");
             tips.SetToolTip(historyTab, "Histórico de verificações (Ctrl+H)");
             Options = Theme.ButtonAt(header, "Fontes e ajustes", 1000, 14, 176, glyph: "\uE713");
-            Options.Anchor = RightTop;
             UpdateApp = Theme.ButtonAt(header, "Atualizar", 866, 14, 122, glyph: "\uE896");
-            UpdateApp.Anchor = RightTop;
+            header.ClientSizeChanged += (s,e) => ArrangeHeader(header);
             UpdateApp.Visible = !WindowsPackage.Current.HasIdentity;
             UpdateApp.AccessibleDescription = "Versão " + typeof(Program).Assembly.GetName().Version.ToString(3) +
                 ". Baixar a versão mais recente do GitHub, instalar e reabrir o Dev Shield.";
@@ -226,6 +225,21 @@ namespace DevShield
             SetMonitor("", "Aguardando pasta", false, false);
             RefreshRows();
             ResumeLayout(true);
+            ArrangeHeader(header);
+        }
+
+        // O Windows pode limitar a área útil a menos que a largura mínima da janela.
+        private void ArrangeHeader(BrandBar header)
+        {
+            double scale = header.ClientSize.Height / 68.0;
+            int gap = (int)Math.Round(12 * scale);
+            int right = header.ClientSize.Width - 2 * gap;
+            int available = Math.Max(0, right - historyTab.Right - 2 * gap);
+            int actions = Math.Min(available, (int)Math.Round(298 * scale));
+            int optionsWidth = WindowsPackage.Current.HasIdentity ? (int)Math.Round(176 * scale) :
+                (int)Math.Round(actions * 176.0 / 298);
+            Options.SetBounds(right - optionsWidth, Options.Top, optionsWidth, Options.Height);
+            UpdateApp.SetBounds(right - actions - gap, UpdateApp.Top, Math.Max(0, actions - optionsWidth), UpdateApp.Height);
         }
 
         private void ArrangeFolder()
