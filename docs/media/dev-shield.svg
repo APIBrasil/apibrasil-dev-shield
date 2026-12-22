@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="292" viewBox="0 0 1280 292" role="img" aria-labelledby="title desc">
+  <title id="title">APIBrasil Dev Shield</title>
+  <desc id="desc">Monitor de segurança para projetos no Windows. Escudo com uma marca de verificação.</desc>
+  <defs>
+    <linearGradient id="night" x1="0" x2="1" y1="0" y2=".25">
+      <stop stop-color="#0c1020"/><stop offset=".62" stop-color="#141c37"/><stop offset="1" stop-color="#0c1327"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".85" y2="1">
+      <stop stop-color="#d4dcff"/><stop offset=".55" stop-color="#95a4ff"/><stop offset="1" stop-color="#5be0b5"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".2" x2=".9" y1="0" y2="1">
+      <stop stop-color="#42549c"/><stop offset="1" stop-color="#182947"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#4458b2" stop-opacity=".58"/><stop offset="1" stop-color="#273972" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.3" fill="#8b9ed7" opacity=".25"/>
+    </pattern>
+    <clipPath id="card"><rect width="1280" height="292" rx="24"/></clipPath>
+    <path id="shield" d="M0 -95 Q41 -69 84 -63 L84 -15 Q84 58 0 103 Q-84 58 -84 -15 L-84 -63 Q-41 -69 0 -95 Z"/>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="292" fill="url(#night)"/>
+    <rect x="660" width="620" height="292" fill="url(#grid)"/>
+    <ellipse cx="1005" cy="134" rx="310" ry="266" fill="url(#glow)"/>
+    <g transform="translate(1008 141)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <g stroke="#a4adff" stroke-width="1.5" opacity=".31">
+        <use xlink:href="#shield" transform="scale(1.25)"/>
+        <use xlink:href="#shield" transform="scale(1.48)" opacity=".7"/>
+        <use xlink:href="#shield" transform="scale(1.72)" opacity=".42"/>
+        <path d="M-358 -33 H-225 L-192 0 H-105 M-292 87 H-198 L-156 45 H-125 M105 0 H179 L221 -42 H310 M122 52 H195 L223 80 H318"/>
+      </g>
+      <circle cx="-192" r="5" fill="#5be0b5"/><circle cx="221" cy="-42" r="5" fill="#ffc74e"/>
+      <circle cx="-198" cy="87" r="4" fill="#a4adff"/>
+      <use xlink:href="#shield" fill="url(#glass)" stroke="url(#edge)" stroke-width="4"/>
+      <path d="M0 -92 Q41 -68 82 -61 L82 -15 Q82 58 0 100Z" fill="#0b1535" opacity=".28"/>
+      <use xlink:href="#shield" transform="scale(.84)" stroke="#c3cfff" opacity=".27" stroke-width="1.5"/>
+      <path d="M-36 -2 L-10 25 L41 -28" stroke="#6df1ca" stroke-width="12"/>
+    </g>
+    <image x="55" y="40" width="218" height="38" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAAA7CAMAAAD2B0fQAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAC0ZVhJZklJKgAIAAAABgASAQMAAQAAAAEAAAAaAQUAAQAAAFYAAAAbAQUAAQAAAF4AAAAoAQMAAQAAAAIAAAATAgMAAQAAAAEAAABphwQAAQAAAGYAAAAAAAAASAAAAAEAAABIAAAAAQAAAAYAAJAHAAQAAAAwMjEwAZEHAAQAAAABAgMAAKAHAAQAAAAwMTAwAaADAAEAAAD//wAAAqAEAAEAAAAsAQAAA6AEAAEAAAA7AAAAAAAAALT7RJEAAAL6UExURQAAAIDTDWvMAHnNAHfOAGHKAC7FABS0K1K/EXvPAGrLAFnJAACtdAy+AAO9ABDFAM7XImfNAFHJAAW+AAC+AAC5AAC8AACacmrPAHTPAErHAFXKACTEACHDAAO8AADBAACwFXfNAEHGACDEAACnIgCZLv+7AP+7AP26Af+7AAC3AACqAEDFANjSAPDrAP////////////////+7AP+7AP+7APjsAPftKe3oN/////////////byRv/3Q/+8AM3lc/////////+7AAC6vgCvyACeuv////+7AACe2gCgzgCfpf////+7AACc2gCg1gCVw367AACa2ACfsQCb0v///////////wCVywCNmwCq0/+7AP+7AACuwv+7AACAuru5AOHDALu7AP/IAAB/pfa+AABxpf+3AAB5lv+zAP+zAP+qAHijAACbBwCVBABdmAB1mwCXJwCbAABPlfCnLACVG/+pAACLJP+gAACMKwCMMwCVNQCQLACAIACKNACINF3JAFTIAAC7AEzGAAC9ADjEAAC/AC3DACHDAADCAAC5AP+7AADBAAC3AAC1AP///w7DAAC0AACvAACrANriAP/zBf/uLxbEAJnMAP/oP//pV/74WACmAPDaAP/waf/9a7Hil07TqQ3FtP/oAvb7f3jVqACzyQCa1wCV3LfPAP/jHgCW0ACD1gCcz//fAACSzP/YAf/gSACEwwCNxuHIAP/TANDojAB1v7LBAACdrQCv3AC42zLE4lfM5gDB4P/PAP/SMpjc67jk8L/n9rHj8HzR6FCnAP/NAP/fWf/meu/ru+T0+crs9f/oj//77P/KAP/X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"/>
+    <text x="58" y="173" font-family="Segoe UI, Arial, sans-serif" font-size="86" font-weight="700" letter-spacing="-3" fill="#f4f6fd">Dev Shield</text>
+    <text x="62" y="233" font-family="Segoe UI, Arial, sans-serif" font-size="29" fill="#c8d1e9">Monitor de segurança para projetos no Windows</text>
+  </g>
+</svg>

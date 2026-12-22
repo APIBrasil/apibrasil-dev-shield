@@ -1,59 +1,143 @@
+<p align="center">
+  <img src="docs/media/dev-shield.svg" width="100%" alt="APIBrasil Dev Shield — Monitor de segurança para projetos no Windows">
+</p>
+
+<p align="center">
+  <strong>Windows</strong> &nbsp; · &nbsp; .NET Framework 4.8 &nbsp; · &nbsp; <a href="LICENSE">Apache 2.0</a>
+</p>
+
+<p align="center">
+  <a href="docs/media/demonstracao.mp4"><b>▶ Assistir à demonstração de 30 s</b></a> &nbsp; · &nbsp;
+  <a href="#primeiros-passos">Primeiros&nbsp;passos</a> &nbsp; · &nbsp;
+  <a href="#fontes-e-privacidade">Privacidade</a> &nbsp; · &nbsp;
+  <a href="docs/guia/README.md">Guia&nbsp;completo</a>
+</p>
+
 # APIBrasil Dev Shield
 
-Monitor de pastas para projetos Node.js e Python no Windows. A versão 0.1.0 acompanha alterações e exibe alertas sem modificar os projetos.
+Descubra qual dependência tem uma CVE, qual workflow pede permissões demais ou qual `.env` pode entrar no próximo commit. O Dev Shield monitora uma pasta do Windows e mostra **o motivo do alerta, o arquivo e o que revisar**.
 
-## Instalar e usar
+[![Visão geral do projeto de exemplo com cinco alertas, filtro de CVEs e botão Mostrar no Explorador](docs/media/visao-geral.png)](docs/media/visao-geral.png)
 
-1. No Windows com .NET Framework 4.8 ou superior, abra `APIBrasil-Dev-Shield-0.1.0.msi` e inicie **APIBrasil Dev Shield** pelo menu Iniciar. Para usar sem instalação, execute `DevShield.exe`.
-2. Clique em **Escolher pasta** e selecione uma pasta local com os seus projetos.
-3. Aguarde a leitura inicial. Confira o rodapé para saber a hora da leitura, quais fontes estão disponíveis e se houve arquivos ignorados por erro ou limite.
-4. Selecione um alerta para ler a orientação. Pressione Enter ou dê dois cliques para ver o caminho completo relativo à pasta escolhida.
-5. Feche a janela para manter o monitor na bandeja. Use o menu do ícone para reabrir, pausar, retomar ou sair. Em **Fontes e ajustes**, você pode ativar a inicialização com o Windows.
+*Projeto de exemplo. Clique na captura para ampliá-la.*
 
-O instalador é por usuário. A versão local não tem assinatura de editor. Confira a origem e o hash do arquivo antes de executá-lo.
+## Demonstração
 
-## O que o monitor verifica
+[**Assistir ao vídeo em MP4**](docs/media/demonstracao.mp4) · 30 segundos · Sem áudio · Instruções na tela
 
-| Entrada | Análise |
+<details>
+<summary><strong>Ver a prévia animada aqui mesmo</strong></summary>
+
+[![Prévia acelerada da leitura da pasta, da revisão de uma CVE e do reparo do .gitignore](docs/media/previa.gif)](docs/media/demonstracao.mp4)
+
+</details>
+
+| Tempo | O que acontece no projeto de exemplo |
 | --- | --- |
-| `package.json`, inclusive em `node_modules` | Dependências, scripts de instalação embutidos e URLs literais |
-| `package-lock.json` e `npm-shrinkwrap.json` | Versões resolvidas e URLs de dependências, inclusive transitivas |
-| `requirements.txt` e variantes | Requisitos com versão exata e URLs |
-| `*.dist-info/METADATA` | Nome e versão de pacotes Python instalados na pasta |
-| `.pth` e `.start` de inicialização | Indícios de execução automática. Há usos legítimos |
+| 00:00 | O scanner lê a pasta e agrupa cinco alertas por nível. |
+| 00:07 | O filtro **CVEs** revela a versão afetada do pacote e a correção indicada para a falha. |
+| 00:11 | Em **Git**, o reparo inclui `/.env` no `.gitignore`. A nova leitura mantém o alerta do workflow. |
+| 00:19 | **Logs ao vivo** e **Histórico** permitem comparar as duas verificações. |
+| 00:26 | **Fontes e ajustes** reúne as consultas opcionais e as listas de URLs. |
 
-Os sinais locais incluem combinação de download com execução, decodificação com execução dinâmica e possíveis envios de credenciais. O programa examina o texto sem executar o projeto, seguir links da internet ou abrir o conteúdo de arquivos `.env`. Scripts externos referenciados nos manifestos ficam fora desta análise.
+## Primeiros passos
 
-**Crítico** indica URL presente na lista local ou pacote com registro de malware no OSV. **Alto** sinaliza uma combinação suspeita. **Revisar** indica vulnerabilidade conhecida ou código de inicialização que merece conferência. O nível representa a triagem do monitor, sem atribuir uma pontuação CVSS. Um registro de URL pode ser histórico.
+1. **Abra o Dev Shield.** Use o instalador MSI da sua distribuição ou execute `DevShield.exe` na versão portátil. Para gerar os dois a partir do código, siga [as instruções de compilação](#compilar-e-testar).
+2. **Escolha a pasta dos projetos.** Acompanhe a leitura em **Visão geral**. Ao reabrir o aplicativo, o último resultado salvo fica visível enquanto o monitor confere as alterações.
+3. **Filtre a lista.** Clique em **Críticos**, **Altos** ou **Revisar** na legenda. Use **CVEs** para restringir os resultados a vulnerabilidades identificadas. Clique de novo para desfazer o filtro.
+4. **Localize o arquivo.** Selecione a linha e clique em **Mostrar no Explorador**. O menu de clique direito e <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> fazem o mesmo. O Explorador abre a pasta com o arquivo selecionado, sem executá-lo. A ação aceita caminhos de até 259 caracteres.
+
+Fechar a janela mantém o monitor na bandeja. Antes de atualizar, escolha **Sair** no menu do ícone. A compilação local não tem assinatura de editor.
+
+## Escanear uma pasta, um disco ou o PC completo
+
+Clique em **Escanear** no painel ou na bandeja. Escolha **Pasta**, **Unidade de disco** ou **PC completo** e clique em **Iniciar**. O Dev Shield lê os arquivos de projeto compatíveis nas unidades locais selecionadas sem trocar a pasta monitorada.
+
+**Quarentena automática** e **relatório em PDF** vêm marcados. Para identificar malware e consultar CVEs, confira a opção do OSV nessa janela. A quarentena automática só move pacotes npm instalados com aviso de malware confirmado pelo OSV. CVEs e suspeitas ficam para revisão.
+
+Use **Abrir PDF** no resultado ou **Escanear → Quarentena** para restaurar um pacote. [Veja como funcionam a cobertura, a restauração e os relatórios](docs/guia/README.md#varredura-manual).
+
+## Do alerta ao arquivo
+
+| Dependência vulnerável | Arquivo de ambiente exposto ao Git |
+| --- | --- |
+| [![Detalhes da CVE, nota CVSS e versão corrigida](docs/media/cve.png)](docs/media/cve.png) | [![Alerta de .env e botão Reparar .gitignore](docs/media/git.png)](docs/media/git.png) |
+| Confira pacote, versão e correção. Quando há uma declaração direta compatível, **Reparar dependência** pede confirmação e confere a nova versão no OSV e nas listas locais de pacotes antes de editar. A instalação fica por sua conta. | **Reparar .gitignore** acrescenta a regra na pasta do `.env`. Se o Git já rastreia o arquivo, revise o índice e o histórico. A regra sozinha não remove dados já publicados. |
+
+### O que o scanner verifica
+
+| Área | Exemplos de sinais |
+| --- | --- |
+| **Dependências** | Versões em manifestos e arquivos de lock de Node.js, Python, PHP, .NET, Go e Rust. Pacotes maliciosos nas listas locais ou no OSV e CVEs com a consulta ativada. |
+| **Nomes parecidos** | Grafia próxima à de um pacote popular. |
+| **Scripts externos** | Arquivos locais acionados na instalação de pacotes npm ou Composer. |
+| **Credenciais** | Indícios de chaves, senhas e tokens. Os valores ficam ocultos nos alertas. |
+| **Agentes de IA e MCP** | Instruções de projeto, regras de editores, tarefas automáticas e servidores MCP. |
+| **Git e GitHub Actions** | Regras do `.gitignore`, hooks, cópia de arquivos sensíveis, exposição de segredos e permissões de workflows. |
+| **Extensões do VS Code** | Recomendações e manifestos de extensões. A leitura das extensões instaladas é opcional. |
+| **Docker** | Portas expostas, privilégios excessivos, acesso ao host e cópia de arquivos sensíveis. |
 
 ## Fontes e privacidade
 
-As consultas de rede começam desligadas. O programa mantém a configuração e a lista local em `%LOCALAPPDATA%\APIBrasil\DevShieldData`. Os resultados ficam na memória enquanto o monitor está aberto.
+As consultas externas começam desligadas. A análise local funciona sem enviar o código do projeto. Em [Fontes e ajustes](docs/media/listas-locais.png), escolha quais dados externos usar.
 
-- **OSV**. Ao habilitar a consulta, você permite enviar a `api.osv.dev` o ecossistema, nome e versão exata de cada dependência identificada, inclusive de pacotes privados. Não habilite essa opção se esses nomes forem confidenciais. Os caminhos e conteúdos dos arquivos permanecem locais. A [API em lote](https://google.github.io/osv.dev/post-v1-querybatch/) inclui [registros MAL da OpenSSF](https://openssf.org/blog/2026/05/20/detecting-malicious-packages-using-the-osv-api/). O cache dura até cinco minutos.
-- **URLhaus**. Escolha **Importar lista** para carregar um TXT com uma URL por linha ou um CSV da [API comunitária](https://urlhaus.abuse.ch/api/). Para atualizar pela rede, obtenha sua chave no [portal da abuse.ch](https://auth.abuse.ch/), preencha o campo e clique em **Baixar com chave**. Use **Salvar** para guardar a chave protegida pelo Windows para o usuário atual. Deixe o campo vazio e salve para esquecer a chave.
-- O download manual usa a exportação recente de 30 dias. A chave integra o caminho da requisição HTTPS conforme o formato do serviço. Não compartilhe registros de rede. Aguarde ao menos cinco minutos entre downloads. O aplicativo compara os endereços por igualdade exata, incluindo parâmetros, sem navegar até eles. O aviso de lista desatualizada considera a data de modificação do arquivo local, após 24 horas. Essa data pode diferir da data de publicação do feed.
+| Fonte | Como funciona |
+| --- | --- |
+| [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) | Recebe nome, versão exata e ecossistema dos pacotes, **inclusive privados**. Mantenha a consulta desligada se esses dados forem confidenciais. |
+| [GitHub Advisory Database](https://github.com/github/advisory-database) | Complementa os resultados do OSV por identificador público GHSA. Avisos equivalentes aparecem juntos. |
+| [CISA KEV](https://github.com/cisagov/kev-data) | O scanner compara as CVEs com o catálogo local de falhas com exploração conhecida. Uma correspondência recebe prioridade crítica. |
+| [URLhaus](https://urlhaus.abuse.ch/api/), [Phishunt](https://phishunt.io/), [TweetFeed](https://tweetfeed.live/blocklists/) e [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | Importe ou baixe listas para comparar URLs no computador. O download do URLhaus requer chave. O scanner não visita os endereços encontrados. |
+| [Datadog Security Labs](https://github.com/DataDog/malicious-software-packages-dataset#usage) | Detecta pacotes maliciosos e versões comprometidas em listas separadas para npm e PyPI. A comparação funciona offline, mesmo com o OSV desligado. |
 
-## Limites importantes
+Para baixar uma lista pública, abra **Fontes e ajustes → Listas de URLs e pacotes**, selecione a fonte e clique em **Baixar sem chave**. Repita para cada lista desejada. [Veja os formatos e os limites](docs/guia/README.md#atualizar-as-listas-de-urls-e-pacotes).
 
-O Windows pode entregar o evento **depois** de um script de instalação já ter rodado. O monitor não intercepta comandos, não põe arquivos em quarentena e não substitui a proteção do sistema. A ausência de avisos não comprova que um pacote é seguro.
+Os três serviços de vulnerabilidades compartilham uma opção. O OSV fornece a busca inicial, e o aplicativo reutiliza as respostas em cache. Confira o rodapé se uma fonte falhar ou a leitura ficar incompleta.
 
-O programa acompanha uma raiz local por vez, agrupa alterações e refaz a leitura completa ao retomar, ao detectar perda de eventos e a cada 15 minutos. Ignora links simbólicos, junções e diretórios de controle de versão e cache do Python. A leitura usa limites de 8 MiB por arquivo, 60 mil arquivos relevantes e 350 mil diretórios. A lista exibe até 2 mil alertas por filtro. Use uma pasta menor se atingir os limites. Ambientes globais e ambientes virtuais fora da raiz não são verificados. O monitor não interpreta os lockfiles de Yarn, pnpm, Poetry ou uv diretamente.
+<details>
+<summary><strong>Ver histórico, atalhos e limites de leitura</strong></summary>
 
-## Testar sem baixar malware
+[![Histórico com duas verificações da mesma pasta e alertas da leitura selecionada](docs/media/historico.png)](docs/media/historico.png)
 
-Crie uma pasta temporária vazia. Salve nela um arquivo `package.json` com o conteúdo `{"homepage":"https://devshield.invalid/teste"}`. Crie fora da pasta um TXT com apenas `https://devshield.invalid/teste` e importe esse TXT nas opções de uma instalação de teste. Escolha a pasta temporária. O painel deve mostrar a correspondência de URL. Altere o endereço no manifesto e aguarde a saída do alerta. A importação substitui a lista anterior.
+| Atalho | Ação |
+| --- | --- |
+| <kbd>Ctrl</kbd> + <kbd>1</kbd> | Voltar ao painel |
+| <kbd>Ctrl</kbd> + <kbd>L</kbd> | Acompanhar os logs ao vivo |
+| <kbd>Ctrl</kbd> + <kbd>H</kbd> | Consultar o histórico local |
+| <kbd>Enter</kbd> | Ver os detalhes do alerta selecionado |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> | Mostrar o arquivo no Explorador |
 
-## Compilar e verificar
+O monitor acompanha uma pasta por vez. A leitura cobre até 60 mil arquivos relevantes e 8 MiB por arquivo de texto. A tabela exibe até 2 mil alertas por filtro. A ausência de alertas não garante que o projeto esteja seguro.
 
-Em uma cópia do repositório no Windows com PowerShell 5.1 ou 7 e .NET Framework 4.8, execute `.\build.ps1`. O script compila com avisos tratados como erros, roda os testes locais e gera os arquivos em `dist`. Para gerar somente o executável, use `.\build.ps1 -SkipMsi`. Não há restauração de pacotes de terceiros. Para testar opcionalmente a conectividade usando apenas o exemplo público do OSV, execute `.\obj\Tests.exe --osv-public-example`.
+</details>
 
-A verificação do MSI inspeciona as tabelas, extrai os arquivos em uma pasta temporária e compara os hashes. Para testar o ciclo completo em uma conta Windows descartável, instale o MSI, abra pelo menu Iniciar, monitore uma pasta de teste, saia pela bandeja e desinstale em **Configurações → Aplicativos**. Confira a remoção do executável e do atalho e a preservação do projeto.
+## Compilar e testar
 
-## Desinstalar
+No Windows com .NET Framework 4.8 e PowerShell 5.1 ou 7, execute na raiz do repositório.
 
-Escolha **Sair** na bandeja. Remova **APIBrasil Dev Shield** em **Configurações → Aplicativos**. Preferências e lista local permanecem na pasta de dados do usuário. Para apagá-las, remova apenas a pasta `%LOCALAPPDATA%\APIBrasil\DevShieldData` após encerrar o programa.
+```powershell
+.\build.ps1
+```
+
+O script executa os testes, gera `dist\DevShield.exe` e cria o MSI em `dist`. A versão avança após a validação do instalador. Para testar sem gerar o MSI, use `.\build.ps1 -SkipMsi`.
+
+### Verificar um projeto antes de instalar pacotes
+
+Na raiz do projeto que deseja verificar, execute no PowerShell com o Dev Shield instalado.
+
+```powershell
+$shield = Join-Path $env:LOCALAPPDATA 'APIBrasil\DevShield\DevShield.exe'
+$check = Start-Process -FilePath $shield -ArgumentList '--check', ('"' + $PWD.Path + '"') -WindowStyle Hidden -Wait -PassThru
+$check.ExitCode
+```
+
+| Código | Como interpretar |
+| --- | --- |
+| `0` | A verificação terminou sem bloqueios nas regras disponíveis. |
+| `1` | Há alertas para revisar. |
+| `2` | A verificação ficou incompleta ou não pôde ser concluída. |
+
+Consulte o [guia de uso](docs/guia/README.md) para configurar o hook de pré-commit, entender o armazenamento local, testar as listas com dados fictícios e consultar os limites de cada reparo.
 
 ## Licença
 
-Código e regras próprias sob [Apache-2.0](LICENSE). Nenhuma base de terceiros acompanha o instalador. Consulte as [licenças das fontes do OSV](https://google.github.io/osv.dev/data/) e os [termos da abuse.ch](https://abuse.ch/terms-of-use/). O uso comercial da API da abuse.ch pode exigir assinatura.
+O código e as regras próprias usam a [licença Apache 2.0](LICENSE). A marca e os logotipos pertencem à APIBrasil. As fontes externas têm [licenças e condições próprias](docs/guia/README.md#licença).
