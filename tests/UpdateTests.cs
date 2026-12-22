@@ -13,7 +13,7 @@ namespace DevShield
 {
     internal static class UpdateTests
     {
-        private const string Latest = "{\"draft\":false,\"prerelease\":false,\"tag_name\":\"v1.0.2\"}";
+        private const string Latest = "https://github.com/APIBrasil/apibrasil-dev-shield/releases/tag/v1.0.2";
         private static readonly Version Current = new Version(1, 0, 1, 0);
         private static readonly byte[] Binary = Encoding.ASCII.GetBytes("EXE de teste");
         private static readonly byte[] Setup = Encoding.ASCII.GetBytes("MSI de teste");
@@ -32,8 +32,9 @@ namespace DevShield
         public static void Run()
         {
             Check.Equal(new Version(1, 0, 2), UpdateRelease.Latest(Latest), "Reconhecer tag estável");
-            foreach (string bad in new[] { Latest.Replace("false", "true"), Latest.Replace("1.0.2", "1.0.2-beta"),
-                Latest.Replace("1.0.2", "1.0.2.0"), Latest.Replace("v1", "v01"), "{}", "{\"tag_name\":\"v9.9.9\"}" })
+            foreach (string bad in new[] { Latest.Replace("https:", "http:"), Latest.Replace("1.0.2", "1.0.2-beta"),
+                Latest.Replace("1.0.2", "1.0.2.0"), Latest.Replace("v1", "v01"), Latest.Replace("github.com", "github.com.invalid"),
+                Latest.Replace("APIBrasil", "outro"), Latest + "?v=2", Latest + "#v", "", null })
                 Reject(() => UpdateRelease.Latest(bad), "Não aceitar versão ambígua ou de teste");
             var handler = new Responses();
             using (var client = new HttpClient(handler))
@@ -45,8 +46,8 @@ namespace DevShield
                 Check.Equal(2, handler.Count, "Versão atual dispensa downloads");
                 Reject(() => release.Fetch(Current, false, CancellationToken.None), "Recusar redirecionamento externo");
                 Check.Equal(4, handler.Count, "Não enviar requisição ao endereço inesperado");
-                handler.Excess = true;
-                Reject(() => release.Fetch(Current, true, CancellationToken.None), "Limitar metadados");
+                handler.NoRedirect = true;
+                Reject(() => release.Fetch(Current, true, CancellationToken.None), "Exigir a tag oficial da página da release");
             }
             ValidateSignature();
             Installer();
@@ -190,16 +191,19 @@ namespace DevShield
         private sealed class Responses : HttpMessageHandler
         {
             public int Count;
-            public bool Excess;
+            public bool NoRedirect;
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             {
                 Count++;
-                if (request.RequestUri.Host == "api.github.com")
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
-                        Content = new StringContent(Excess ? new string('x', 1024 * 1024 + 1) : Latest) });
                 Check.Equal("github.com", request.RequestUri.Host, "Somente o GitHub oficial");
                 var reply = new HttpResponseMessage(HttpStatusCode.Found);
+                if (request.RequestUri.AbsolutePath == "/APIBrasil/apibrasil-dev-shield/releases/latest")
+                {
+                    if (NoRedirect) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+                    reply.Headers.Location = new Uri(Latest);
+                    return Task.FromResult(reply);
+                }
                 reply.Headers.Location = new Uri("https://release-assets.githubusercontent.com.invalid/arquivo");
                 return Task.FromResult(reply);
             }
