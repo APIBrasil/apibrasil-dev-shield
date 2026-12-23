@@ -89,6 +89,14 @@ Use **Abrir PDF** no resultado ou **Escanear → Quarentena** para restaurar um 
 | **Extensões do VS Code** | Recomendações e manifestos de extensões. A leitura das extensões instaladas é opcional. |
 | **Docker** | Portas expostas, privilégios excessivos, acesso ao host e cópia de arquivos sensíveis. |
 
+## Investigar alertas
+
+Use **Ctrl+F** para buscar um projeto, caminho, motivo, pacote ou CVE na área aberta. Em **Filtros**, escolha a origem, agrupe as ocorrências e compare as verificações completas. **Investigar** mostra o risco e as ações disponíveis. **Limpar** retira os alertas da área até a próxima verificação. Na **Visão geral**, limpa todas as áreas. **Ctrl+Z** desfaz a última limpeza.
+
+Para silenciar uma ocorrência específica no painel e na bandeja, use **Ignorar** ou **Falso positivo** e informe o motivo. Consulte ou reative as decisões em **Filtros → Alertas ignorados**. O histórico e os comandos de terminal preservam os achados.
+
+Abra **Fontes e ajustes → Desempenho e exclusões** para escolher pastas ignoradas, ajustar quantos arquivos ler em paralelo e ativar o modo econômico. As metas de CPU e memória permitem picos temporários. Confira o que ficou de fora em **Cobertura**, no rodapé.
+
 ## Fontes e privacidade
 
 Consulte a [política de privacidade do Dev Shield](docs/privacidade.md) para conhecer os dados locais, as consultas opcionais e as formas de apagar os registros.
@@ -98,6 +106,7 @@ O Dev Shield baixa as listas públicas de ameaças **a cada 24 horas** enquanto 
 | Fonte | Como funciona |
 | --- | --- |
 | [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) | Recebe nome, versão exata e ecossistema dos pacotes, **inclusive privados**. Mantenha a consulta desligada se esses dados forem confidenciais. |
+| npm e PyPI | A manutenção começa com dados locais. A consulta externa exige autorização separada em **Fontes e ajustes** e um clique em **Investigar → Consultar manutenção**. O registro recebe o nome do pacote escolhido, inclusive se for privado. |
 | [GitHub Advisory Database](https://github.com/github/advisory-database) | Complementa os resultados do OSV por identificador público GHSA. Avisos equivalentes aparecem juntos. |
 | [CISA KEV](https://github.com/cisagov/kev-data) | O scanner compara as CVEs com o catálogo local de falhas com exploração conhecida. Uma correspondência recebe prioridade crítica. |
 | [URLhaus](https://urlhaus.abuse.ch/api/), [Phishunt](https://phishunt.io/), [TweetFeed](https://tweetfeed.live/blocklists/) e [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | Importe ou baixe listas para comparar URLs no computador. O download do URLhaus requer chave. O scanner não visita os endereços encontrados. |
@@ -120,7 +129,7 @@ Os três serviços de vulnerabilidades compartilham uma opção. O OSV fornece a
 | <kbd>Enter</kbd> | Ver os detalhes do alerta selecionado |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> | Mostrar o arquivo no Explorador |
 
-O monitor acompanha uma pasta por vez. A leitura cobre até 60 mil arquivos relevantes e 8 MiB por arquivo de texto. A tabela exibe até 2 mil alertas por filtro. A ausência de alertas não garante que o projeto esteja seguro.
+O monitor acompanha uma pasta por vez. A leitura cobre até 60 mil arquivos relevantes e 8 MiB por arquivo de texto. A tabela permite percorrer todos os alertas disponíveis. A ausência de alertas não garante que o projeto esteja seguro.
 
 </details>
 
@@ -134,7 +143,7 @@ No Windows com .NET Framework 4.8 e PowerShell 5.1 ou 7, execute na raiz do repo
 
 O script executa os testes e gera o executável, o MSI e o ZIP portátil em `dist`. A versão avança após a validação dos dois pacotes. Para testar e gerar apenas o executável, use `.\build.ps1 -SkipMsi`.
 
-A cada push na `stable`, o [GitHub Actions](https://github.com/APIBrasil/apibrasil-dev-shield/actions/workflows/release-windows.yml) compila o commit no Windows e publica os três downloads e o manifesto assinado `DevShield-update.p7m` se os testes passarem. O fluxo incrementa o último número da maior versão entre `VERSION` e as tags `vX.Y.Z`. Ele cria a tag no commit enviado, sem gravar outro commit na `stable`.
+A cada push na `stable`, o [GitHub Actions](https://github.com/APIBrasil/apibrasil-dev-shield/actions/workflows/release-windows.yml) compila o commit no Windows e publica os três downloads e o manifesto assinado `DevShield-update.p7m` se os testes passarem. Para iniciar uma série inédita, use `X.Y.0` em `VERSION`. Nas publicações seguintes, o fluxo incrementa o último número da maior versão entre `VERSION` e as tags `vX.Y.Z`. Ele cria a tag no commit enviado, sem gravar outro commit na `stable`.
 
 Depois da release, o fluxo valida também o [pacote MSIX para a Microsoft Store](docs/microsoft-store/README.md). O envio para certificação é uma etapa separada.
 
