@@ -167,7 +167,11 @@ namespace DevShield
                 using (var dialog = new Preferences(feed, new Settings { Key = Key }, false))
                 using (var controls = new HiddenControls())
                 {
-                    var handle = dialog.Handle;
+                    // Em telas baixas o corpo da janela rola e o rodapé permanece fixo.
+                    dialog.ShowInTaskbar = false;
+                    dialog.Opacity = 0;
+                    dialog.Height = 640;
+                    dialog.Show();
                     var choices = dialog.Controls.OfType<Panel>().SelectMany(p => p.Controls.OfType<RadioButton>()).ToArray();
                     Check.True(choices.Any(r => r.Text == "Phishunt") && choices.Any(r => r.Text == "TweetFeed"),
                         "Oferecer as duas fontes públicas sem exigir cadastro");
@@ -215,6 +219,9 @@ namespace DevShield
         private static void CheckNewSources(Preferences dialog, HiddenControls controls, RadioButton[] choices,
                                             FeedUpdater feed, PendingExport server, SettingsStore store)
         {
+            var body = dialog.Controls.OfType<DialogBody>().Single();
+            Check.True(body.VerticalScroll.Visible && body.DisplayRectangle.Height > body.ClientSize.Height,
+                "Exercitar a seleção de fontes com rolagem vertical");
             const string manifests = "https://raw.githubusercontent.com/DataDog/malicious-software-packages-dataset/main/samples/";
             foreach (var entry in new[] {
                 new { Label = "Phishing.Database", Url = "https://phish.co.za/latest/phishing-links-ACTIVE.txt",
@@ -226,9 +233,15 @@ namespace DevShield
             })
             {
                 var choice = choices.SingleOrDefault(r => r.Text == entry.Label);
-                Check.True(choice != null && choice.Parent.ClientRectangle.Contains(choice.Bounds) &&
+                Check.True(choice != null && choice.Parent == body, "Oferecer a opção " + entry.Label);
+                body.ScrollControlIntoView(choice);
+                Check.True(body.ClientRectangle.Contains(choice.Bounds) &&
                     choices.All(r => choice == r || !choice.Bounds.IntersectsWith(r.Bounds)), "Exibir a opção " + entry.Label);
                 choice.Checked = true;
+                body.ScrollControlIntoView(dialog.Download.Parent);
+                Check.True(body.ClientRectangle.Contains(dialog.Download.Parent.Bounds) &&
+                    dialog.Download.Parent.ClientRectangle.Contains(dialog.Download.Bounds),
+                    "Alcançar o download com a janela compacta em " + entry.Label);
                 Check.True(dialog.Download.AccessibleName.Contains(entry.Label) && dialog.Download.Text == "Baixar sem chave",
                     "Identificar a fonte sem usar a chave salva");
                 server.Reply = entry.Body;
