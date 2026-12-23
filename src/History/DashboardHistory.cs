@@ -49,6 +49,18 @@ namespace DevShield
                     writer.Write(alert.NotificationKey);
                     if (stream.Length > MaxBytes) return null;
                 }
+                // Extensão opcional. O prefixo continua legível para recuperar verificações da série 0.4.
+                writer.Write(1);
+                writer.Write(scan.ComparisonScope);
+                foreach (var alert in scan.Alerts) writer.Write(alert.DecisionKey);
+                writer.Write(scan.AgentConfigurations.Count);
+                foreach (var pair in scan.AgentConfigurations)
+                {
+                    writer.Write(pair.Key);
+                    writer.Write(pair.Value);
+                    if (stream.Length > MaxBytes) return null;
+                }
+                if (stream.Length > MaxBytes) return null;
                 var bytes = ProtectedData.Protect(stream.ToArray(), Scope(folder), DataProtectionScope.CurrentUser);
                 return bytes.Length <= MaxBytes ? bytes : null;
             }
@@ -80,6 +92,25 @@ namespace DevShield
                     var issue = new Finding(reader.ReadString(), reader.ReadString(), reader.ReadString(),
                         reader.ReadString(), (Protection)area);
                     scan.Alerts.Add(Alert.FromHistory(path, issue, reader.ReadBoolean(), reader.ReadString()));
+                }
+                if (reader.BaseStream.Position < data.Length)
+                {
+                    if (reader.ReadInt32() != 1) throw new InvalidDataException();
+                    scan.ComparisonScope = reader.ReadString();
+                    foreach (var alert in scan.Alerts)
+                    {
+                        string key = reader.ReadString();
+                        if (key.Length != 64) throw new InvalidDataException();
+                        alert.DecisionKey = key;
+                    }
+                    int agents = reader.ReadInt32();
+                    if (agents < 0 || agents > MaxBytes / 320) throw new InvalidDataException();
+                    for (int i = 0; i < agents; i++)
+                    {
+                        string key = reader.ReadString(), value = reader.ReadString();
+                        if (key.Length != 64 || value.Length != 256) throw new InvalidDataException();
+                        scan.AgentConfigurations.Add(key, value);
+                    }
                 }
                 if (reader.BaseStream.Position != data.Length) throw new InvalidDataException();
                 run.Dashboard = scan;

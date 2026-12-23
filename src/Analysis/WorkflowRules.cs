@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using Row = DevShield.YamlBlock.Row;
 
 namespace DevShield
 {
@@ -57,12 +58,6 @@ namespace DevShield
         private static readonly Regex Approval = FileScan.Pattern(@"\bgh\s+pr\s+(?:review\b.*--approve|merge\b.*--admin)\b");
         private static readonly Regex Miner = FileScan.Pattern(@"(?:\b(?:xmrig|minerd)\b|stratum\+(?:tcp|ssl)://)");
 
-        private sealed class Row
-        {
-            public int Number, Depth;
-            public string Text;
-        }
-
         private readonly FileScan scan;
         private readonly HashSet<string> reported = new HashSet<string>();
         private readonly HashSet<string> workflowSecrets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -87,7 +82,7 @@ namespace DevShield
         private List<Row> Rows(string text)
         {
             var rows = new List<Row>();
-            var credentials = new FileScan();
+            if (scan.CredentialEvidence == null) scan.CredentialEvidence = FileAnalyzer.Fingerprint(text);
             scan.Report.CredentialsChecked = true;
             using (var reader = new StringReader(text))
             {
@@ -101,13 +96,10 @@ namespace DevShield
                         break;
                     }
                     // Uma chave literal continua exposta mesmo em um comentário.
-                    CredentialSignals.Read(raw, credentials, true);
-                    foreach (var found in credentials.Report.Findings)
-                        Add(number, found.Title, found.Detail, found.Level, Protection.Credentials);
-                    if (credentials.Report.Findings.Count != 0) credentials = new FileScan();
+                    CredentialSignals.Read(raw, scan, true, number);
                     string line = raw.TrimStart();
                     int depth = raw.Length - line.Length;
-                    line = WithoutComment(line).TrimEnd();
+                    line = YamlBlock.WithoutComment(line).TrimEnd();
                     if (line.Length == 0) continue;
                     scan.ExtractUrls(line);
                     rows.Add(new Row { Number = number, Text = line, Depth = depth });
@@ -116,22 +108,9 @@ namespace DevShield
             return rows;
         }
 
-        private static string WithoutComment(string value)
-        {
-            char quote = '\0';
-            for (int i = 0; i < value.Length; i++)
-            {
-                char c = value[i];
-                if (quote == '"' && c == '\\') { i++; continue; }
-                if (quote != '\0') { if (quote == c) quote = '\0'; continue; }
-                if (c == '#' && (i == 0 || Char.IsWhiteSpace(value[i-1]))) return value.Substring(0, i);
-                if (c == '"' || c == '\'') quote = c;
-            }
-            return value;
-        }
-
         private void Review(List<Row> rows)
         {
+            WorkflowPermissions.Read(new YamlBlock(rows), scan);
             bool privileged = false;
             int trigger = -1, step = -1, jobEnv = -1, env = -1, head = 0;
             string action = "";
@@ -154,12 +133,10 @@ namespace DevShield
                 if (depth <= env) env = -1;
                 int colon = content.IndexOf(':');
                 if (colon < 0) continue;
-                string key = Unquote(content.Substring(0, colon)).ToLowerInvariant();
-                string value = Unquote(content.Substring(colon + 1));
+                string key = YamlBlock.Unquote(content.Substring(0, colon)).ToLowerInvariant();
+                string value = YamlBlock.Unquote(content.Substring(colon + 1));
                 if (key == "on") { trigger = depth; privileged |= Privileged.IsMatch(value); }
                 else if (trigger >= 0 && (key == "pull_request_target" || key == "workflow_run")) privileged = true;
-                if (key == "permissions" && value == "write-all")
-                    Add(row.Number, "Permissões amplas no workflow", "Conceda escrita apenas nos recursos necessários.", "Revisar");
                 if (key == "env") env = depth;
                 else if (env >= 0 && Secret.IsMatch(value))
                 {
@@ -190,7 +167,7 @@ namespace DevShield
                 while (i + 1 < rows.Count && rows[i+1].Depth > depth)
                 {
                     var part = rows[++i];
-                    if (artifact) CheckArtifact(part.Number, Unquote(part.Text));
+                    if (artifact) CheckArtifact(part.Number, YamlBlock.Unquote(part.Text));
                     if (key != "run") continue;
                     if (command.Length == 0) first = part.Number;
                     bool join = value[0] == '>' || part.Text.EndsWith("|") || part.Text.EndsWith("\\") || part.Text.EndsWith("&&");
@@ -203,14 +180,6 @@ namespace DevShield
             ReviewStep();
             if (privileged && head != 0)
                 Add(head, "Checkout de PR com privilégios", "Separe a execução do código da contribuição do acesso a segredos.");
-        }
-
-        private static string Unquote(string value)
-        {
-            value = value.Trim();
-            if (value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[0] == value[value.Length-1])
-                return value.Substring(1, value.Length - 2);
-            return value;
         }
 
         private void CheckArtifact(int line, string path)

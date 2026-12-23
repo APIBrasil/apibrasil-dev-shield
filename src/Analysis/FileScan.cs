@@ -12,6 +12,7 @@ namespace DevShield
         private HashSet<string> keys;
         private HashSet<string> urls;
         public readonly FileReport Report = new FileReport();
+        public string CredentialEvidence;
 
         internal static Regex Pattern(string expression, RegexOptions options = RegexOptions.None)
         {

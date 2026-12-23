@@ -78,6 +78,12 @@ namespace DevShield
                         db.Execute("CREATE TABLE IF NOT EXISTS dashboards(" +
                             "run INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, body BLOB NOT NULL)");
                         db.Execute("INSERT INTO dashboards(run, body) VALUES(?, ?)", id, dashboard);
+                        if (run.Dashboard.ComparisonScope.Length > 0 && run.Status == "Concluída" && !run.UsingPrevious)
+                        {
+                            db.Execute("CREATE TABLE IF NOT EXISTS comparison_scopes(" +
+                                "run INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, scope TEXT NOT NULL)");
+                            db.Execute("INSERT INTO comparison_scopes(run, scope) VALUES(?, ?)", id, run.Dashboard.ComparisonScope);
+                        }
                     }
                     for (int group = 0; group < blocks.Length; group++)
                         for (int part = 0; part < blocks[group].Count; part++)
@@ -104,7 +110,7 @@ namespace DevShield
             }
         }
 
-        internal HistoryRun LatestDashboard(string folder)
+        internal HistoryRun LatestDashboard(string folder, string scope = null)
         {
             HistoryRun result = null;
             Guard(() => {
@@ -113,10 +119,13 @@ namespace DevShield
                 using (var db = Open())
                 {
                     // Não recarregar o inventário e os logs de milhares de arquivos ao abrir a janela.
-                    var rows = db.Query("SELECT id, folder, started, files, packages, alerts, status FROM runs " +
-                        "WHERE folder IN (?, ?) AND kind IN ('Completa', 'Alterações', 'Reavaliação') " +
-                        "AND status IN ('Concluída', 'Parcial') ORDER BY id DESC LIMIT 1",
-                        FileAnalyzer.Fingerprint(root), FileAnalyzer.Fingerprint(root + "\\"));
+                    const string select = "SELECT id, folder, started, files, packages, alerts, status FROM runs " +
+                        "WHERE folder IN (?, ?) AND kind IN ('Completa', 'Alterações', 'Reavaliação') ";
+                    string key = FileAnalyzer.Fingerprint(root), alternate = FileAnalyzer.Fingerprint(root + "\\");
+                    var rows = scope == null
+                        ? db.Query(select + "AND status IN ('Concluída', 'Parcial') ORDER BY id DESC LIMIT 1", key, alternate)
+                        : db.Query(select + "AND status='Concluída' AND id IN (SELECT run FROM comparison_scopes WHERE scope=?) " +
+                            "ORDER BY id DESC LIMIT 1", key, alternate, scope);
                     if (rows.Count == 0) return;
                     var row = rows[0];
                     result = new HistoryRun {

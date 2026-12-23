@@ -24,6 +24,7 @@ namespace DevShield
         private FeedSource unavailable;
         private bool invalidated;
         public bool Failed { get { return unavailable != FeedSource.None; } }
+        internal FeedSource ActiveSources { get { return cache.Keys.Aggregate(FeedSource.None, (flags, value) => flags | value); } }
         public bool HasManifests
         {
             get { return cache.ContainsKey(FeedSource.DatadogNpm) || cache.ContainsKey(FeedSource.DatadogPyPI); }

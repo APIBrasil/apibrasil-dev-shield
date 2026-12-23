@@ -19,8 +19,83 @@ namespace DevShield
                 CacheSources(root.FullName);
                 CacheLargeManifest(root.FullName);
                 ReconcileCache(root.FullName);
+                ManualCacheAndParallelOrder(root.CreateSubdirectory("projects"), root.CreateSubdirectory("storage"));
+                RecheckCertificates(root.CreateSubdirectory("certs"), root.CreateSubdirectory("cert-data"));
             }
             finally { root.Delete(true); }
+        }
+
+        private static void RecheckCertificates(DirectoryInfo folder, DirectoryInfo data)
+        {
+            string path = Path.Combine(folder.FullName, "public.der");
+            int reads = 0, reused = 0;
+            var scan = new Inspection(new Settings { Folder = folder.FullName }, new SettingsStore(data.FullName), null,
+                (kind, name, detail) => {
+                    if (kind == "Leitura" && name == "public.der") reads++;
+                    if (detail.Contains("reaproveitada")) reused++;
+                });
+            scan.EnableCache();
+            using (var key = System.Security.Cryptography.RSA.Create())
+            {
+                key.KeySize = 2048;
+                var request = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=fixture.invalid",
+                    key, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+                var now = DateTimeOffset.UtcNow;
+                using (var valid = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(90)))
+                    File.WriteAllBytes(path, valid.RawData);
+                Check.Equal(0, scan.Run(null, CancellationToken.None).Result.Incomplete, "Ler DER como certificado público");
+                scan.Run(null, CancellationToken.None);
+                Check.True(reads == 2 && reused == 0, "A validade precisa ser calculada novamente com o cache quente");
+                using (var expired = request.CreateSelfSigned(now.AddDays(-90), now.AddDays(-1)))
+                    File.WriteAllBytes(path, expired.RawData);
+                var result = scan.Run(new string[0], CancellationToken.None).Result;
+                Check.True(reads == 3 && result.Alerts.Any(a => a.Issue.Title.Contains("vencido")),
+                    "Reavaliar a validade na leitura incremental mesmo sem um evento do Windows");
+            }
+        }
+
+        private static void ManualCacheAndParallelOrder(DirectoryInfo folder, DirectoryInfo data)
+        {
+            for (int i = 0; i < 32; i++)
+            {
+                var app = folder.CreateSubdirectory("project-" + i);
+                File.WriteAllText(Path.Combine(app.FullName, "package.json"),
+                    @"{""dependencies"":{""sample"":""^1.2.0""},""scripts"":{""install"":""node ./start.js""}}");
+                File.WriteAllText(Path.Combine(app.FullName, "package-lock.json"),
+                    @"{""packages"":{""node_modules/sample"":{""version"":""1.3.0""}}}");
+                File.WriteAllText(Path.Combine(app.FullName, "start.js"), "eval(atob(input))");
+            }
+            var store = new SettingsStore(data.FullName);
+            var settings = new Settings { Folder = folder.FullName, Parallelism = 1 };
+            var first = new Inspection(settings, store, null);
+            first.EnableCache();
+            var baseline = first.Run(null, CancellationToken.None).Result;
+            int hits = 0;
+            settings.Parallelism = 4;
+            var concurrent = new Inspection(settings, store, null, (kind, path, detail) => {
+                if (detail.Contains("reaproveitada")) hits++;
+            });
+            concurrent.EnableCache();
+            var batches = new System.Collections.Generic.List<ScanResult>();
+            concurrent.RunBatches(CancellationToken.None, snapshot => batches.Add(snapshot.Result), 5);
+            Check.True(hits >= 64, "Reutilizar manifestos e locks do monitor durante a varredura por lotes");
+            Check.True(baseline.FileCount == batches.Sum(batch => batch.FileCount) &&
+                baseline.Unresolved == 0 && batches.All(batch => batch.Unresolved == 0) &&
+                baseline.Alerts.Count == 32 && baseline.Alerts.Select(a => a.Identity).OrderBy(a => a)
+                    .SequenceEqual(batches.SelectMany(batch => batch.Alerts).Select(a => a.Identity).OrderBy(a => a)),
+                "Preservar scripts, alertas e versões entre os dois modos de leitura");
+            var parallel = concurrent.Run(null, CancellationToken.None).Result;
+            Check.True(baseline.Alerts.Select(a => a.Identity).SequenceEqual(parallel.Alerts.Select(a => a.Identity)) &&
+                baseline.Packages.Select(p => p.Key).SequenceEqual(parallel.Packages.Select(p => p.Key)),
+                "Consolidar resultados na mesma ordem com um ou vários leitores");
+            settings.ExcludedFolders = new[] { Path.Combine(folder.FullName, "project-1") };
+            var changed = new Inspection(settings, store, null, (kind, path, detail) => {
+                if (detail.Contains("reaproveitada")) hits++;
+            });
+            hits = 0;
+            changed.EnableCache();
+            changed.Run(null, CancellationToken.None);
+            Check.Equal(0, hits, "Uma mudança de escopo invalida a leitura anterior");
         }
 
         private static void CompactSourceReports()

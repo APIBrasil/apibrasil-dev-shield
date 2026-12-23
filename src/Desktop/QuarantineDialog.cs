@@ -14,6 +14,7 @@ namespace DevShield
         private readonly TextBox detail;
         private readonly Button close;
         private bool restoring;
+        internal bool Restored { get; private set; }
         internal readonly Button Restore;
 
         public QuarantineDialog(PackageQuarantine vault)
@@ -100,6 +101,7 @@ namespace DevShield
             try
             {
                 await Task.Run(() => vault.Restore(item));
+                Restored = true;
                 if (IsDisposed) return;
                 Reload();
                 status.Text = "Pacote restaurado na pasta original.";

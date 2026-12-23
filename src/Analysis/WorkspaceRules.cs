@@ -12,7 +12,7 @@ namespace DevShield
         private static readonly HashSet<string> SourceExtensions = new HashSet<string> {
             ".js", ".cjs", ".mjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".py", ".php",
             ".rb", ".cs", ".java", ".kt", ".go", ".rs", ".sh", ".bash", ".ps1", ".cmd", ".bat",
-            ".yml", ".yaml", ".toml", ".config", ".ini", ".properties", ".pem", ".key"
+            ".yml", ".yaml", ".toml", ".config", ".ini", ".properties", ".key", ".ppk"
         };
         private static readonly HashSet<string> GitHooks = new HashSet<string> {
             "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
@@ -46,7 +46,8 @@ namespace DevShield
         private static readonly Regex DockerName = FileScan.Pattern(
             @"\A(?:(?:dockerfile|containerfile)(?:[.-].+)?|(?:docker-)?compose(?:[.-].+)?\.ya?ml)\z");
         private static readonly HashSet<string> ConfigNames = new HashSet<string> {
-            "package.json", "composer.json", "auth.json", ".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519"
+            "package.json", "composer.json", "auth.json", ".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519",
+            "id_ecdsa", "id_dsa", "id_ecdsa_sk", "id_ed25519_sk"
         };
         private static readonly Regex JsonConfig = FileScan.Pattern(
             @"\A(?:appsettings|settings|config|secrets|credentials)(?:\.[^.]+)*\.jsonc?\z");
@@ -96,6 +97,7 @@ namespace DevShield
                 return Protection.Docker;
             if (name.EndsWith(".min.js", StringComparison.Ordinal)) return null;
             if (SourceExtensions.Contains(extension) || ConfigNames.Contains(name) ||
+                CertificateSignals.IsCertificate(name) || CertificateSignals.IsContainer(name) ||
                 ((extension == ".json" || extension == ".jsonc") && JsonConfig.IsMatch(name)))
                 return Protection.Credentials;
             return null;
@@ -145,8 +147,13 @@ namespace DevShield
 
         public static void Read(string path, string text, FileScan scan, Protection area)
         {
-            if (String.IsNullOrEmpty(text)) return;
             string name = Path.GetFileName(path).ToLowerInvariant();
+            if (area == Protection.Credentials && CertificateSignals.IsContainer(name))
+            {
+                CertificateSignals.ReportContainer(scan);
+                return;
+            }
+            if (String.IsNullOrEmpty(text) && !CertificateSignals.IsCertificate(name)) return;
             // Manifestos de dependências continuam sujeitos ao limite próprio do leitor JSON.
             bool manifest = name == "package.json" || name == "composer.json";
             if (!manifest && text.Length > MaxCharacters)
@@ -165,6 +172,8 @@ namespace DevShield
                 scan.Report.CredentialsChecked = true;
                 CredentialSignals.Read(text, scan, CredentialSignals.AllowsBareValues(name));
             }
+            if (area == Protection.Credentials && CertificateSignals.IsCertificate(name))
+                CertificateSignals.Read(name, text, scan);
             switch (area)
             {
                 case Protection.Git:

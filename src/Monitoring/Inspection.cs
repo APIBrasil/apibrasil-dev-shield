@@ -20,18 +20,23 @@ namespace DevShield
     internal sealed class AlertChanges
     {
         private HashSet<string> known = new HashSet<string>();
-        public int Update(ScanResult result, Action<Alert> report = null, bool preview = false)
+        private HashSet<string> notified = new HashSet<string>();
+        public int Update(ScanResult result, Action<Alert> report = null, bool preview = false, Predicate<Alert> ignored = null)
         {
             var next = new HashSet<string>();
-            int count = 0;
+            var eligible = new HashSet<string>();
+            int count = 0, reported = 0;
             foreach (var alert in result.Alerts)
             {
-                if (!next.Add(alert.NotificationKey) || known.Contains(alert.NotificationKey)) continue;
-                if (report != null && count < ActivityJournal.Capacity) report(alert);
-                count++;
+                string key = alert.NotificationKey;
+                if (next.Add(key) && !known.Contains(key) && report != null && reported++ < ActivityJournal.Capacity)
+                    report(alert);
+                if (ignored != null && ignored(alert)) continue;
+                string noticeKey = key + "|" + alert.Issue.Level;
+                if (eligible.Add(noticeKey) && !notified.Contains(noticeKey)) count++;
             }
-            if (preview) known.UnionWith(next);
-            else known = next;
+            if (preview) { known.UnionWith(next); notified.UnionWith(eligible); }
+            else { known = next; notified = eligible; }
             return count;
         }
     }
@@ -66,7 +71,7 @@ namespace DevShield
             }
             this.log = log;
             lists = new LocalFeeds(store, Log);
-            index = new FolderIndex(options.Folder, log);
+            index = new FolderIndex(options.Folder, log, options);
         }
 
         public void EnableCache() { index.EnableCache(store.DataDirectory); }
@@ -76,36 +81,60 @@ namespace DevShield
             if (log != null) log(kind, "", detail);
         }
 
-        public Snapshot RunTracked(string[] changes, CancellationToken token, Action<Snapshot> onLocal = null)
+        public Snapshot RunTracked(string[] changes, CancellationToken token, Action<Snapshot> onLocal = null, bool monitor = false)
         {
             var snapshot = Run(changes, token, onLocal);
+            if (monitor) ScanComparison.Apply(store.History, snapshot, options, lists.ActiveSources);
             snapshot.History = HistoryInventory.Capture(index, extensions, snapshot, token);
             return snapshot;
         }
 
         public Snapshot Run(string[] changes, CancellationToken token, Action<Snapshot> onLocal = null)
         {
-            index.Update(changes, token, Progress);
-            if (changes == null && options.WatchExtensions)
+            string key = changes == null ? ScanEstimates.Key(index.Root, options, "monitor") : null;
+            Progress.Start(store.Estimates.Previous(key));
+            try
             {
-                Log("Extensões", "Conferindo manifestos das extensões do VS Code");
-                extensions.Load(index.Root, token);
+                index.Update(changes, token, Progress);
+                if (changes == null && options.WatchExtensions)
+                {
+                    Log("Extensões", "Conferindo manifestos das extensões do VS Code");
+                    extensions.Load(index.Root, token, options);
+                }
+                var result = Evaluate(lists.Refresh(changes == null, token), token, onLocal, false);
+                if (CompleteReading(result)) store.Estimates.Remember(key, Progress.Read().Files);
+                return result;
             }
-            return Evaluate(lists.Refresh(changes == null, token), token, onLocal, false);
+            finally { Progress.Stop(); }
+        }
+
+        private static bool CompleteReading(Snapshot snapshot)
+        {
+            return snapshot.Result.Incomplete == 0 && snapshot.Result.Unresolved == 0 &&
+                !snapshot.Result.SourceFailed && !snapshot.UsingPrevious;
         }
 
         internal void RunBatches(CancellationToken token, Action<Snapshot> onBatch, int batchSize = 30000)
         {
             if (onBatch == null) throw new ArgumentNullException("onBatch");
             if (batchSize < 1) throw new ArgumentOutOfRangeException("batchSize");
-            var status = lists.Refresh(true, token);
-            var teamAlerts = new HashSet<string>();
-            index.ReadBatches(token, Progress, batchSize, () => {
-                var snapshot = Evaluate(status, token, null, true);
-                token.ThrowIfCancellationRequested();
-                snapshot.Result.Alerts.RemoveAll(a => a.Issue.Area == Protection.Team && !teamAlerts.Add(a.Identity));
-                onBatch(snapshot);
-            });
+            string key = ScanEstimates.Key(index.Root, options, "manual-" + batchSize);
+            Progress.Start(store.Estimates.Previous(key));
+            try
+            {
+                var status = lists.Refresh(true, token);
+                var teamAlerts = new HashSet<string>();
+                bool complete = true;
+                index.ReadBatches(token, Progress, batchSize, () => {
+                    var snapshot = Evaluate(status, token, null, true);
+                    token.ThrowIfCancellationRequested();
+                    complete &= CompleteReading(snapshot);
+                    snapshot.Result.Alerts.RemoveAll(a => a.Issue.Area == Protection.Team && !teamAlerts.Add(a.Identity));
+                    onBatch(snapshot);
+                });
+                if (complete) store.Estimates.Remember(key, Progress.Read().Files);
+            }
+            finally { Progress.Stop(); }
         }
 
         private Snapshot Evaluate(string status, CancellationToken token, Action<Snapshot> onLocal, bool manual)
@@ -140,7 +169,7 @@ namespace DevShield
             {
                 try
                 {
-                    ids = query(packages, token);
+                    ids = Progress.AwaitNetwork(() => query(packages, token));
                     token.ThrowIfCancellationRequested();
                     // O cache em disco representa a raiz do monitor. Um lote isolado não pode substituí-lo.
                     if (!manual)
@@ -156,7 +185,7 @@ namespace DevShield
                 }
             }
             var report = ids == null || feeds == null ? VulnerabilityReport.Basic(ids) :
-                VulnerabilityReport.Read(packages, ids, feeds, failed, token);
+                Progress.AwaitNetwork(() => VulnerabilityReport.Read(packages, ids, feeds, failed, token));
             token.ThrowIfCancellationRequested();
             Complete(snapshot.Result, report, manual, token);
             snapshot.StalePackageIds = failed && ids != null;
@@ -193,11 +222,18 @@ namespace DevShield
             if (!manual)
             {
                 if (options.WatchExtensions) extensions.Include(result);
-                store.Compare(options.Folder, result);
+                store.Compare(options.Folder, result, index.Budget);
             }
             else result.TrustStatus = "Referência não comparada na leitura por lotes";
             if (lists.Failed) result.SourceFailed = true;
-            TeamReports.Apply(options.PolicyPath, result);
+            if (index.Budget.Excludes(options.PolicyPath))
+            {
+                result.SourceFailed = true;
+                result.Alerts.Add(new Alert("Dev Shield", new Finding("Revisar", "Política de equipe em pasta ignorada",
+                    "A política ficou fora da verificação. Revise as exclusões ou escolha outro arquivo de política.",
+                    "", Protection.Team)));
+            }
+            else TeamReports.Apply(options.PolicyPath, result);
             token.ThrowIfCancellationRequested();
             result.Sort();
             token.ThrowIfCancellationRequested();

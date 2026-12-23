@@ -64,7 +64,7 @@ namespace DevShield
             view.Display(scan, "OSV desativado", "Sem listas de URLs", DateTime.Now);
             view.Areas.SelectedItem = "Dependências";
             view.Level.SelectedIndex = 2;
-            Check.True(view.Rows.VirtualMode && view.Rows.Items.Count == 2000, "Exercitar a lista virtual filtrada");
+            Check.True(view.Rows.VirtualMode && view.Rows.Items.Count == 3519, "Acessar a lista virtual filtrada completa");
             view.Size = view.MinimumSize;
             var details = view.Rows.Parent.Controls.OfType<Button>().Single(b => b.Text == "Ver detalhes");
             var path = view.Rows.Parent.Controls.OfType<FolderPath>().Single();
@@ -85,6 +85,18 @@ namespace DevShield
                 "Incluir todas as dependências além do limite de linhas e fora do filtro");
             view.Areas.SelectedItem = "Dependências";
             Check.Equal(0, view.Rows.Items.Count, "Manter a limpeza ao navegar entre áreas");
+            var undo = view.Rows.Parent.Controls.OfType<DashboardNotice>().Single().Action;
+            Check.True(undo.Visible && undo.Text.Contains("Desfazer"), "Oferecer a última limpeza para desfazer");
+            undo.PerformClick();
+            Check.True(view.Rows.Items.Count == 3520 && view.Rows.Items[3519].Tag == scan.Alerts[3519],
+                "Recuperar toda a área, inclusive a última ocorrência");
+            var query = view.Rows.Parent.Controls.OfType<Panel>().SelectMany(p => p.Controls.OfType<TextBox>())
+                .Single(b => b.AccessibleName.StartsWith("Buscar alertas"));
+            query.Text = "CARGO.LOCK";
+            Check.True(view.Rows.Items.Count == 1 && view.Selection.RelativePath == "Cargo.lock",
+                "Buscar além das duas mil primeiras linhas sem distinguir maiúsculas");
+            query.Clear();
+            clear.PerformClick();
             view.Display(scan, "", "", DateTime.Now);
             Check.True(view.Areas.CountFor(Protection.Dependencies) == 3520 && clear.Visible,
                 "A próxima verificação volta a exibir os problemas presentes");

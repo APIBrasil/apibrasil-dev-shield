@@ -21,7 +21,7 @@ namespace DevShield
                     result.Alerts.Add(new Alert("arquivo-" + i + ".js",
                         new Finding("Alto", "Possível credencial", "Confira o arquivo.", "", Protection.Credentials)));
                 view.Display(result, "OSV desativado", "Listas locais", DateTime.Now);
-                Check.Equal(2000, view.Rows.Items.Count, "Exibir até duas mil linhas");
+                Check.Equal(result.Alerts.Count, view.Rows.Items.Count, "Exibir todas as linhas disponíveis");
                 var list = view.Rows;
                 const int getExtendedStyle = 0x1037, doubleBuffer = 0x10000;
                 Check.True((SendMessage(list.Handle, getExtendedStyle, IntPtr.Zero, IntPtr.Zero).ToInt64() & doubleBuffer) != 0,
@@ -52,6 +52,12 @@ namespace DevShield
                 SendMessage(view.Areas.Handle, wheel, new IntPtr(-120 << 16), IntPtr.Zero);
                 Check.Equal(0, view.Areas.SelectedIndex, "Rolar sobre o menu lateral mantém a área selecionada");
                 DesktopTests.Capture(view, "scroll-alerts");
+                list.Items[3264].Selected = true;
+                list.EnsureVisible(3264);
+                top = list.TopItem.Tag;
+                view.Display(result, "OSV desativado", "Listas locais", DateTime.Now);
+                Check.True(list.TopItem.Tag == top && view.Selection == result.Alerts.Last(),
+                    "Manter a última ocorrência e a rolagem além de duas mil linhas");
                 const int keyDown = 0x0100;
                 menu.Focus();
                 SendMessage(menu.Handle, keyDown, (IntPtr)Keys.Down, IntPtr.Zero);

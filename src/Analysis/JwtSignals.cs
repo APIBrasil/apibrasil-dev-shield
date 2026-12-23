@@ -20,6 +20,11 @@ namespace DevShield
 
         public static bool Contains(string text)
         {
+            return Position(text) >= 0;
+        }
+
+        internal static int Position(string text)
+        {
             for (int dot = text.IndexOf('.'); dot >= 0; dot = text.IndexOf('.', dot + 1))
             {
                 if (dot + 1 >= text.Length || !MayStartObject(text[dot + 1])) continue;
@@ -37,9 +42,9 @@ namespace DevShield
                 if (length != 0 && (length < MinSignature || length > MaxSignature || length % 4 == 1)) continue;
 
                 if (ReadObject(text, start, dot, length != 0) && ReadObject(text, dot + 1, next))
-                    return true;
+                    return start;
             }
-            return false;
+            return -1;
         }
 
         private static bool MayStartObject(char c)

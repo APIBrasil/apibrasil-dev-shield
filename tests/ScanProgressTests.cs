@@ -15,8 +15,76 @@ namespace DevShield
                 ReportBeforeCompletion(root.CreateSubdirectory("live").FullName);
                 ResetEachBatch(root.CreateSubdirectory("batches").FullName);
                 ReportIncompleteReadsWithoutLeakingPaths(root.CreateSubdirectory("private").FullName);
+                DistinguishNetwork(root.CreateSubdirectory("network").FullName);
+                EstimateOnlyComparableScans(root.CreateSubdirectory("estimate").FullName);
+                UnavailableParentIsNotRemoval(root.CreateSubdirectory("unavailable"));
             }
             finally { root.Delete(true); }
+        }
+
+        private static void UnavailableParentIsNotRemoval(DirectoryInfo root)
+        {
+            string parent = root.CreateSubdirectory("app").FullName;
+            string path = Path.Combine(parent, "startup.pth");
+            File.WriteAllText(path, "import sample");
+            var log = new System.Collections.Generic.List<string>();
+            var worker = new Inspection(new Settings { Folder = root.FullName }, new SettingsStore(root.FullName), null,
+                (kind, relative, detail) => log.Add(kind));
+            var first = worker.Run(null, CancellationToken.None);
+            Check.True(first.Result.Alerts.Count == 1 && first.Result.Incomplete == 0, "Criar a referência do arquivo conhecido");
+            File.Delete(path);
+            Directory.Delete(parent);
+            var uncertain = worker.Run(new[] { path }, CancellationToken.None);
+            Check.True(uncertain.Result.Incomplete > 0 && worker.Progress.Read().Incomplete > 0 && !log.Contains("Remoção"),
+                "Não interpretar como remoção a perda de acesso à pasta no lote incremental");
+            Directory.CreateDirectory(parent);
+            File.WriteAllText(path, "import sample");
+            var recovered = worker.Run(new[] { path }, CancellationToken.None);
+            Check.True(recovered.Result.Incomplete == 0 && recovered.Result.Alerts.Count == 1, "Retomar ao recuperar acesso");
+            File.Delete(path);
+            var removed = worker.Run(new[] { path }, CancellationToken.None);
+            Check.True(removed.Result.Incomplete == 0 && removed.Result.Alerts.Count == 0 && log.Contains("Remoção"),
+                "Aceitar remoção confirmada quando a pasta segue acessível");
+        }
+
+        private static void EstimateOnlyComparableScans(string folder)
+        {
+            for (int i = 0; i < 48; i++) File.WriteAllText(Path.Combine(folder, "app" + i + ".js"), "console.log(1)");
+            var options = new Settings { Folder = folder };
+            var store = new SettingsStore(folder);
+            ScanProgressSnapshot live = null;
+            Inspection worker = null;
+            Action<string,string,string> capture = (kind, path, detail) => {
+                if (kind == "Leitura" && worker.Progress.Read().Files == 16) live = worker.Progress.Read();
+            };
+            worker = new Inspection(options, store, null, capture);
+            worker.Run(null, CancellationToken.None);
+            Check.True(live.FilesPerSecond > 0 && live.Elapsed.TotalMilliseconds > 0 && !live.Remaining.HasValue,
+                "Na primeira varredura há duração e vazão reais, sem previsão inventada");
+            worker = new Inspection(options, store, null, capture);
+            worker.Run(null, CancellationToken.None);
+            Check.True(live.Remaining > TimeSpan.Zero && !worker.Progress.Read().Remaining.HasValue,
+                "Usar o total anterior da mesma pasta apenas durante a próxima leitura");
+            options.ExcludedFolders = new[] { Path.Combine(folder, "generated") };
+            worker = new Inspection(options, store, null, capture);
+            worker.Run(null, CancellationToken.None);
+            Check.True(!live.Remaining.HasValue, "Não aplicar estimativa depois de mudar o escopo");
+        }
+
+        private static void DistinguishNetwork(string folder)
+        {
+            File.WriteAllText(Path.Combine(folder, "requirements.txt"), "sample==1.0");
+            var options = new Settings { Folder = folder, Osv = true };
+            var store = new SettingsStore(folder);
+            ManualScan scan = null;
+            string status = null;
+            scan = new ManualScan(options, store, (packages, token) => {
+                status = scan.Status();
+                return new System.Collections.Generic.Dictionary<string,string[]>();
+            });
+            scan.Run(new ManualScanOptions { Target = folder, Quarantine = false, Pdf = false }, CancellationToken.None);
+            Check.True(status.Contains("rede") && status.Contains("1 arquivo") && !status.Contains("estim"),
+                "Uma consulta em andamento informa a espera de rede separadamente da leitura local");
         }
 
         private static void ReportBeforeCompletion(string folder)

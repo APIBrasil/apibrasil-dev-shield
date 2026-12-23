@@ -46,16 +46,16 @@ namespace DevShield
             pattern = FileScan.Pattern(@"(?-i:(?<![A-Za-z0-9_-])" + prefix + "(?<body>" + body + @")(?![A-Za-z0-9_-]))");
         }
 
-        internal bool Contains(string text)
+        internal int Position(string text)
         {
-            if (!text.Contains(marker)) return false;
+            if (!text.Contains(marker)) return -1;
             for (var match = pattern.Match(text); match.Success; match = match.NextMatch())
             {
                 string body = match.Groups["body"].Value;
                 if (!body.EndsWith("EXAMPLE", StringComparison.Ordinal) && body.Distinct().Take(8).Count() == 8)
-                    return true;
+                    return match.Index;
             }
-            return false;
+            return -1;
         }
     }
 }

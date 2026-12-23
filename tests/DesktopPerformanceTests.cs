@@ -115,7 +115,7 @@ namespace DevShield
                 start = GC.GetAllocatedBytesForCurrentThread();
                 view.Display(next, "", "", DateTime.Now);
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
-                Check.Equal(2000, rows.Items.Count, "Manter o limite de exibição");
+                Check.Equal(2101, rows.Items.Count, "Todas as ocorrências devem ser acessíveis");
                 Check.True(view.Selection == next.Alerts[601] && rows.TopItem.Tag == next.Alerts[600],
                     "Manter a seleção e o topo com os dados da leitura mais recente");
                 Check.True(bytes < 512 * 1024, "Evitar recriar duas mil linhas a cada leitura");
@@ -134,7 +134,7 @@ namespace DevShield
                 Check.True(rows.Items.Count == 1 && view.Selection == next.Alerts[0],
                     "Selecionar a única linha restante ao filtrar");
                 view.Level.SelectedIndex = 0;
-                Check.True(rows.Items.Count == 2000 && view.Selection == next.Alerts[0],
+                Check.True(rows.Items.Count == 2101 && view.Selection == next.Alerts[0],
                     "Reabrir a lista extensa mantendo a seleção");
                 var removed = Alerts();
                 start = GC.GetAllocatedBytesForCurrentThread();

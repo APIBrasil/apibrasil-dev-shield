@@ -46,12 +46,14 @@ namespace DevShield
             this.store = store;
             this.query = query;
             this.http = http;
-            ConfirmRepair = text => MessageBox.Show(View, text, "Reparar dependência", MessageBoxButtons.YesNo,
+            ConfirmRepair = text => MessageBox.Show(View, text, "Confirmar reparo", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
             settings = store.Load();
             history = new HistoryRecorder(store.History, settings.Folder);
             View.Journal.Recorded += history.Add;
             View.HistoryStore = store.History;
+            View.Exclusions = settings.ExcludedFolders;
+            View.InvestigationRequested += InvestigateSelected;
             updater = feed ?? new FeedUpdater(store, http ?? SourceHttp.Client);
             updater.Changed += TransferChanged;
             // O Windows precisa criar a janela antes de receber o primeiro resultado em segundo plano.
@@ -195,21 +197,23 @@ namespace DevShield
             Stop();
             if (newFolder) View.Logs.ResetFolder();
             Paused = false;
-            if (newFolder || View.Current == null)
-            {
-                var saved = store.History.LatestDashboard(settings.Folder);
-                View.BeginFolder(saved);
-                if (saved != null && saved.Dashboard != null) notices.Update(saved.Dashboard);
-            }
-            ShowSourceState();
             try
             {
+                if (newFolder || View.Current == null)
+                {
+                    View.LoadDecisions(store.DataDirectory, settings.Folder);
+                    var saved = store.History.LatestDashboard(settings.Folder);
+                    View.BeginFolder(saved);
+                    if (saved != null && saved.Dashboard != null) notices.Update(saved.Dashboard, ignored: View.Ignored);
+                }
+                ShowSourceState();
                 inspection = new Inspection(settings, store, query, View.Journal.BeginScan(), http);
                 inspection.EnableCache();
-                changes = new FolderChanges(settings.Folder);
-                if (settings.WatchExtensions && FolderIndex.IsLocal(ExtensionIndex.DirectoryPath))
+                changes = new FolderChanges(settings.Folder, settings);
+                if (settings.WatchExtensions && !new ScanBudget(settings).Excludes(ExtensionIndex.DirectoryPath) &&
+                    FolderIndex.IsLocal(ExtensionIndex.DirectoryPath))
                 {
-                    try { extensionChanges = new FolderChanges(ExtensionIndex.DirectoryPath); }
+                    try { extensionChanges = new FolderChanges(ExtensionIndex.DirectoryPath, settings); }
                     catch (IOException) { /* A leitura periódica ainda cobre a pasta. */ }
                     catch (UnauthorizedAccessException) { /* O painel indica a cobertura da leitura. */ }
                 }
@@ -283,7 +287,8 @@ namespace DevShield
                 var progress = new Progress<Snapshot>(local => {
                     if (!closed && pending == source) Present(local, scanAlerts, true);
                 });
-                var completed = await Task.Run(() => worker.RunTracked(batch, source.Token, ((IProgress<Snapshot>)progress).Report));
+                var completed = await Task.Run(() => worker.RunTracked(batch, source.Token,
+                    ((IProgress<Snapshot>)progress).Report, monitor: true));
                 if (closed || pending != source) return;
                 Present(completed, scanAlerts);
                 int total = completed.Result.Alerts.Count;
@@ -313,11 +318,12 @@ namespace DevShield
             // Preservar a seleção e a posição da última lista de CVEs enquanto as fontes respondem.
             if (preview && View.Current != null && View.Current.Alerts.Exists(a => a.FromOsv))
                 View.SetSources(snapshot.OsvStatus + " · Exibindo a leitura anterior", snapshot.UrlStatus);
-            else View.Display(snapshot.Result, snapshot.OsvStatus, snapshot.UrlStatus, DateTime.Now, snapshot.UsingPrevious);
+            else View.Display(snapshot.Result, snapshot.OsvStatus, snapshot.UrlStatus, DateTime.Now, snapshot.UsingPrevious,
+                preview ? null : inspection.Progress.Read());
             // Em uma verificação completa o relatório volta a incluir os alertas ainda presentes.
             Action<Alert> report = alert => View.Journal.WriteAlert(alert, snapshot.UsingPrevious);
             if (scanAlerts != null) scanAlerts.Update(snapshot.Result, report, preview);
-            int added = notices.Update(snapshot.Result, scanAlerts == null ? report : null, preview);
+            int added = notices.Update(snapshot.Result, scanAlerts == null ? report : null, preview, View.Ignored);
             if (added > 0 && NewAlerts != null) NewAlerts(added);
         }
 
@@ -349,6 +355,8 @@ namespace DevShield
             var updated = settings.Copy();
             updated.Key = preferences.AuthKey;
             updated.Osv = preferences.Osv;
+            updated.PackageMaintenance = preferences.PackageMaintenance;
+            bool scanChanged = preferences.ApplyScanOptions(updated);
             updated.WatchExtensions = preferences.WatchExtensions;
             updated.AutoUpdateLists = preferences.AutoUpdateLists;
             try { store.Save(updated); }
@@ -357,10 +365,12 @@ namespace DevShield
                 MessageBox.Show(preferences, "Não foi possível salvar as preferências.", "Dev Shield");
                 return false;
             }
-            bool restart = updated.Osv != settings.Osv || updated.WatchExtensions != settings.WatchExtensions;
+            bool restart = scanChanged || updated.Osv != settings.Osv || updated.WatchExtensions != settings.WatchExtensions;
             if (updated.AutoUpdateLists != settings.AutoUpdateLists || updated.Key != (settings.Key ?? ""))
                 updater.ResetSchedule();
             settings = updated;
+            View.Exclusions = settings.ExcludedFolders;
+            if (scanDialog != null) scanDialog.UpdateSettings(settings);
             if (restart)
             {
                 if (Paused || String.IsNullOrEmpty(settings.Folder)) ShowSourceState();

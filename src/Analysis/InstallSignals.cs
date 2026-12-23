@@ -25,26 +25,26 @@ namespace DevShield
             @"\bcurl(?:\.exe)?\b[^\r\n]*?\s(?-i:-d\b|-F\b|-T\b|--data\b|--upload-file\b))");
 
         public static void Examine(string script, string phase, string label, FileScan scan,
-                                   Protection area = Protection.Dependencies)
+                                   Protection area = Protection.Dependencies, string evidence = "")
         {
             bool dynamicExecution = Dynamic.IsMatch(script);
             if (Download.IsMatch(script) && (dynamicExecution || Run.IsMatch(script)))
                 Report(scan, area, phase, label, "Download com indício de execução",
-                    "Confirme a origem e o conteúdo do download antes de rodar o projeto.");
+                    "Confirme a origem e o conteúdo do download antes de rodar o projeto.", evidence);
             if (dynamicExecution && Encoded.IsMatch(script))
                 Report(scan, area, phase, label, "Decodificação com execução dinâmica",
-                    "Revise a origem do conteúdo decodificado antes de executar o projeto.");
+                    "Revise a origem do conteúdo decodificado antes de executar o projeto.", evidence);
             if (Credentials.IsMatch(script) && Upload.IsMatch(script))
                 Report(scan, area, phase, label, "Possível envio de credenciais",
-                    "Revise os dados transmitidos e o destino. Se houve exposição, revogue as credenciais.");
+                    "Revise os dados transmitidos e o destino. Se houve exposição, revogue as credenciais.", evidence);
         }
 
-        private static void Report(FileScan scan, Protection area, string phase, string label, string title, string advice)
+        private static void Report(FileScan scan, Protection area, string phase, string label, string title, string advice, string evidence)
         {
             // O texto pode conter chaves ou parâmetros privados. Só a fase predefinida vai para a tela.
             string detail = "Indícios em " + phase + ". " + advice;
             if (!scan.Report.Findings.Any(f => f.Area == area && f.Title == title && f.Detail == detail))
-                scan.Report.Findings.Add(new Finding("Alto", title, detail, label, area));
+                scan.Report.Findings.Add(new Finding("Alto", title, detail, label, area, evidence));
         }
     }
 }

@@ -5,6 +5,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 namespace DevShield
@@ -44,25 +46,73 @@ namespace DevShield
 
         public bool Isolate(ScanResult result, Alert alert)
         {
-            if (result == null || result.IsSaved || alert == null || alert.MalwareId.Length == 0 ||
-                !result.Alerts.Contains(alert)) return false;
+            return IsolateAsync(result, alert, null, null, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        internal static string Candidate(ScanResult result, Alert alert, string[] excluded = null)
+        {
+            if (result == null || result.IsSaved || alert == null || alert.MalwareId.Length == 0 || !alert.FromOsv ||
+                !result.Alerts.Contains(alert) || String.IsNullOrEmpty(result.Root)) return null;
             try
             {
                 string relative = alert.RelativePath;
                 if (String.IsNullOrEmpty(relative) || !Path.GetFileName(relative).Equals(Manifest, StringComparison.OrdinalIgnoreCase)
-                    || relative.Split('\\').Any(InvalidPart)) return false;
+                    || relative.Split('\\').Any(InvalidPart)) return null;
                 string boundary = Path.GetFullPath(result.Root).TrimEnd('\\') + "\\";
-                string package = alert.Issue.Package;
                 string original = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(boundary, relative)));
-                if (!original.StartsWith(boundary, StringComparison.OrdinalIgnoreCase) || !Installed(original, package))
-                    return false;
+                if (excluded != null && excluded.Any(folder => ScanBudget.InFolder(original, folder) ||
+                    ScanBudget.InFolder(folder, original))) return null;
+                return original.StartsWith(boundary, StringComparison.OrdinalIgnoreCase) &&
+                    Installed(original, alert.Issue.Package) ? original : null;
+            }
+            catch (Exception error)
+            {
+                if (!Unavailable(error)) throw;
+                return null;
+            }
+        }
+
+        internal string Preview(ScanResult result, Alert alert, CancellationToken token)
+        {
+            try
+            {
+                string original = Candidate(result, alert);
                 string fingerprint;
-                if (!result.Fingerprints.TryGetValue(relative, out fingerprint)) throw Refused();
+                if (original == null || !result.Fingerprints.TryGetValue(alert.RelativePath, out fingerprint)) throw Refused();
+                using (OpenDirectory(original, false))
+                    return VerifyTree(original, original, alert.Issue.Package, fingerprint,
+                        VaultPath(original, Guid.NewGuid().ToString("N")), token);
+            }
+            catch (Exception error)
+            {
+                if (!Unavailable(error)) throw;
+                throw Refused();
+            }
+        }
+
+        internal async Task<bool> IsolateAsync(ScanResult result, Alert alert, string expected,
+                                              Func<bool> authorized, CancellationToken token)
+        {
+            string original = Candidate(result, alert);
+            if (original == null) return false;
+            try
+            {
+                string package = alert.Issue.Package;
+                string fingerprint;
+                if (!result.Fingerprints.TryGetValue(alert.RelativePath, out fingerprint)) throw Refused();
                 string id = Guid.NewGuid().ToString("N");
                 string destination = VaultPath(original, id);
                 using (var handle = OpenDirectory(original, true))
                 {
-                    string digest = VerifyTree(original, original, package, fingerprint, destination);
+                    // A varredura manual já roda em segundo plano. No painel, voltar à UI antes de mover.
+                    Func<string> verify = () => VerifyTree(original, original, package, fingerprint, destination, token);
+                    string digest = authorized == null ? verify() : await Task.Run(verify, token);
+                    token.ThrowIfCancellationRequested();
+                    if (authorized != null)
+                    {
+                        if (digest != expected || Candidate(result, alert) != original) throw Refused();
+                        if (!authorized()) return false;
+                    }
                     EnsureDirectory(data);
                     EnsureDirectory(Path.GetDirectoryName(destination));
                     var item = new QuarantineEntry(id, original, package, alert.MalwareId, DateTime.Now, fingerprint, digest);
@@ -264,7 +314,7 @@ namespace DevShield
         private const int DirectoryPathLimit = 248, FilePathLimit = 260;
 
         private static string VerifyTree(string root, string original, string package, string fingerprint,
-                                         string destination = null)
+                                         string destination = null, CancellationToken token = default(CancellationToken))
         {
             var hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
             var pending = new Stack<string>();
@@ -275,10 +325,12 @@ namespace DevShield
             {
                 while (pending.Count > 0)
                 {
+                    token.ThrowIfCancellationRequested();
                     string current = pending.Pop();
                     using (current == root ? null : OpenDirectory(current, false))
                     foreach (var entry in new DirectoryInfo(current).EnumerateFileSystemInfos())
                     {
+                        token.ThrowIfCancellationRequested();
                         if (hashes.Count >= MaxEntries || InvalidPart(entry.Name) ||
                             (entry.Attributes & FileAttributes.ReparsePoint) != 0) throw Refused();
                         string relative = entry.FullName.Substring(root.Length + 1);

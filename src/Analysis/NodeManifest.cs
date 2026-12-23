@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using JsonMap = System.Collections.Generic.Dictionary<string, object>;
@@ -76,7 +77,7 @@ namespace DevShield
             string normalized = "/" + path.Replace('\\', '/');
             if (InstalledManifest.IsMatch(normalized))
             {
-                scan.Add(owner);
+                scan.Add(WithMetadata(owner, root));
                 return;
             }
             foreach (string group in Groups)
@@ -189,7 +190,7 @@ namespace DevShield
 
         private static Package RecordResolved(FileScan scan, JsonMap item, string name)
         {
-            var package = Resolve(name, Field(item, "version"));
+            var package = WithMetadata(Resolve(name, Field(item, "version")), item);
             scan.Add(package);
             var url = Field(item, "resolved");
             if (package == null || String.IsNullOrEmpty(url)) return package;
@@ -201,6 +202,31 @@ namespace DevShield
             }
             owners.Add(package.Key);
             return package;
+        }
+
+        private static Package WithMetadata(Package package, JsonMap item)
+        {
+            if (package == null) return null;
+            var time = PackageFormats.Field(item, "time") as JsonMap;
+            var published = PublishedAt(PackageFormats.Field(time, package.Version) as string);
+            bool deprecated = IsDeprecated(item);
+            if (!deprecated && published == DateTime.MinValue) return package;
+            return new Package(package.Ecosystem, package.Name, package.Version, deprecated, published);
+        }
+
+        internal static bool IsDeprecated(JsonMap item)
+        {
+            object marker = PackageFormats.Field(item, "deprecated");
+            return true.Equals(marker) || !String.IsNullOrWhiteSpace(marker as string);
+        }
+
+        internal static DateTime PublishedAt(string value)
+        {
+            DateTime utc;
+            if (String.IsNullOrEmpty(value) || value.Length > 40 ||
+                !DateTime.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc)) return DateTime.MinValue;
+            return utc;
         }
 
         internal static Package Resolve(string name, string version)

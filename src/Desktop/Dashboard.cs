@@ -39,6 +39,7 @@ namespace DevShield
         private readonly ToolTip tips = new ToolTip { AutoPopDelay = 12000 };
         private ScanResult current;
         private bool usingPrevious;
+        internal bool UsingPrevious { get { return usingPrevious; } }
         private string savedReading;
 
         internal readonly ActivityJournal Journal = new ActivityJournal();
@@ -115,6 +116,10 @@ namespace DevShield
             coverageToggle = Theme.ButtonAt(alerts, "Cobertura por área", 990, 12, 186, glyph: "\uE8FD");
             coverageToggle.Click += (s,e) => ToggleCoverage();
             AreaAction.Anchor = coverageToggle.Anchor = RightTop;
+            Investigate = Theme.ButtonAt(alerts, "Investigar", 828, 12, 136, glyph: "\uE721");
+            Investigate.Anchor = RightTop;
+            Investigate.Click += (s,e) => RunInvestigation();
+            tips.SetToolTip(Investigate, "Investigar o alerta ou consultar um pacote (Ctrl+I)");
             summary = Theme.TextAt(alerts, "", panelLeft - 2, 56, panelWidth, 44, 10.5f, Theme.Body);
             summary.Anchor = Wide;
             summary.TextAlign = ContentAlignment.TopLeft;
@@ -125,13 +130,14 @@ namespace DevShield
             coverage.Visible = false;
             content = Theme.Place(alerts, new Panel { BackColor = Theme.Canvas }, panelLeft, 168, panelWidth, 372);
             content.Anchor = Wide | AnchorStyles.Bottom;
-            count = Theme.TextAt(content, "Alertas", 0, 1, 177, 40, 13, Theme.Ink, true);
+            SetupBrowser();
+            count = Theme.TextAt(content, "Alertas", 330, 1, 151, 40, 11, Theme.Ink, true);
             cveFilter = (ActionButton)Theme.ButtonAt(content, "Só CVEs", panelWidth - 338, 3, 150);
             cveFilter.Height = 35;
             tips.SetToolTip(cveFilter, "Filtra a lista por CVEs. Clique novamente para ver os outros alertas.");
             cveFilter.Anchor = RightTop;
             cveFilter.Click += (s,e) => { onlyCves = !onlyCves; RefreshRows(); };
-            totals = Theme.TextAt(content, "", 182, 1, panelWidth - 394, 40, 10, Theme.Muted);
+            totals = Theme.TextAt(content, "", 480, 1, panelWidth - 668, 40, 10, Theme.Muted);
             totals.Anchor = Wide;
             filter = Theme.Place(content, new SeverityFilter(), panelWidth - 178, 3, 178, 35);
             tips.SetToolTip(filter, "Filtrar por nível. Pressione Esc para limpar os filtros.");
@@ -168,7 +174,7 @@ namespace DevShield
                     Rows.Items[0].Selected = true;
             };
             // O ListView ainda está ajustando a rolagem em SizeChanged. Espere o layout do painel terminar.
-            content.SizeChanged += (s,e) => ResizeColumns();
+            content.SizeChanged += (s,e) => { ResizeColumns(); ArrangeBrowser(); };
             Rows.SelectedIndexChanged += (s,e) => { if (!bindingAlerts) ShowSelected(); };
             clearAlerts = Theme.ButtonAt(content, "Limpar", panelWidth - 476, 332, 104, glyph: "\uE75C");
             clearAlerts.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
@@ -182,6 +188,7 @@ namespace DevShield
             details.Click += (s,e) => ShowFullDetail();
             tips.SetToolTip(details, "Ver o alerta completo (Enter na lista)");
             ConfigurePackageLinks();
+            SetupTriageMenu();
 
             detail = Theme.TextAt(content, "", 14, 291, panelWidth - 20, 41, 10.5f, Theme.Ink);
             location = Theme.Place(content, new FolderPath { Font = Theme.Face(10, false), ForeColor = Theme.Muted,
@@ -192,6 +199,7 @@ namespace DevShield
             empty.Anchor = Wide | AnchorStyles.Bottom;
             empty.Action.Click += (s,e) => {
                 if (current == null) Choose.PerformClick();
+                else if (CanUndo && Areas.CountFor(Areas.Active) == 0) UndoClear();
                 else ClearFilters();
             };
             Activity = Theme.Place(content, new RecentActivity(), 0, 0, panelWidth, 359);
@@ -218,9 +226,11 @@ namespace DevShield
             transfer.TextAlign = ContentAlignment.MiddleRight;
             transfer.Anchor = RightTop;
             transfer.Visible = false;
+            SetupSourceDetails(footer);
             lastScan.Anchor = sources.Anchor = Wide;
             Areas.SelectedIndexChanged += (s,e) => {
                 ShowingCoverage = false;
+                browser.Group = "";
                 onlyCves = false;
                 if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
                 else RefreshRows();
@@ -283,7 +293,8 @@ namespace DevShield
         internal void OpenNotification()
         {
             OpenAlerts();
-            bool filtered = onlyCves;
+            bool filtered = onlyCves || browser.Active;
+            ResetBrowser();
             onlyCves = false;
             if (Areas.SelectedIndex != 0) Areas.SelectedIndex = 0;
             else if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
@@ -312,6 +323,7 @@ namespace DevShield
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (alerts.Visible && BrowserShortcut(keyData)) return true;
             if (keyData == (Keys.Control | Keys.L)) { OpenLogs(); Logs.Search.Focus(); return true; }
             if (keyData == (Keys.Control | Keys.H)) { OpenHistory(); return true; }
             if (keyData == (Keys.Control | Keys.D1)) { OpenAlerts(); return true; }
@@ -324,7 +336,7 @@ namespace DevShield
             if (keyData == Keys.Escape && alerts.Visible)
             {
                 if (ShowingCoverage) ToggleCoverage();
-                else if (onlyCves || filter.SelectedIndex > 0) ClearFilters();
+                else if (onlyCves || filter.SelectedIndex > 0 || browser.Active) ClearFilters();
                 else return base.ProcessCmdKey(ref msg, keyData);
                 return true;
             }
@@ -333,6 +345,7 @@ namespace DevShield
 
         private void ClearFilters()
         {
+            ResetBrowser();
             onlyCves = false;
             if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
             else RefreshRows();
@@ -386,8 +399,12 @@ namespace DevShield
 
         public void BeginFolder(HistoryRun saved = null)
         {
+            ResetBrowser();
+            ResetCleared();
+            browser.ResetIndex();
             lastProgress = null;
             current = saved == null ? null : saved.Dashboard;
+            browser.IsNew = null;
             usingPrevious = saved != null && saved.UsingPrevious;
             savedReading = saved == null ? null : "Leitura de " + saved.Started.ToString("dd/MM/yyyy HH:mm") +
                 "   ·   " + saved.AlertCount.ToString("N0") + (saved.AlertCount == 1 ? " alerta" : " alertas") +
@@ -410,6 +427,8 @@ namespace DevShield
 
         internal void StartingScan(bool complete)
         {
+            undoKeys = null;
+            if (empty.Visible && empty.Action.Text == "Desfazer limpeza") RefreshRows();
             lastProgress = null;
             scanning = true;
             preview = false;
@@ -422,7 +441,7 @@ namespace DevShield
 
         internal void ShowProgress(ScanProgressSnapshot state)
         {
-            if (!scanning || preview || notice != null || state.Files == 0) return;
+            if (!scanning || (preview && !state.WaitingForNetwork) || notice != null || state.Files == 0) return;
             if (current == null && alertTab.Selected && Areas.Active == Protection.Overview)
                 Activity.RefreshFrom(Journal, state.LastPath);
             if (lastProgress == state) return;
@@ -431,9 +450,12 @@ namespace DevShield
             lastScan.Text = (savedReading != null ? savedReading + "   ·   Conferindo alterações" :
                 showLive ? "Verificando a pasta" : "Verificando alterações") +
                 "   ·   " + state.Files.ToString("N0") + (state.Files == 1 ? " arquivo lido" : " arquivos lidos") +
+                "   ·   " + state.Timing +
                 (state.Incomplete > 0 ? "   ·   " + state.Incomplete +
                     (state.Incomplete == 1 ? " leitura incompleta" : " leituras incompletas") : "") +
-                (current != null && savedReading == null ? "   ·   Resultados da leitura anterior" : "");
+                (preview ? "   ·   Resultados locais" :
+                current != null && savedReading == null ? "   ·   Resultados da leitura anterior" : "");
+            tips.SetToolTip(lastScan, lastScan.Text);
         }
 
         public void Notice(string text)
@@ -457,16 +479,20 @@ namespace DevShield
             tips.SetToolTip(sources, sources.Text);
         }
 
-        public void Display(ScanResult result, string osv, string urls, DateTime time, bool previous = false)
+        public void Display(ScanResult result, string osv, string urls, DateTime time, bool previous = false,
+            ScanProgressSnapshot finished = null)
         {
-            var nextAlerts = AlertsForDisplay(result);
+            if (!scanning || !preview) ResetCleared();
+            browser.ResetIndex();
             savedReading = null;
             usingPrevious = previous;
             preview = true;
             notice = null;
             bool fromHistory = current != null && current.IsSaved;
             current = result;
-            SetPanelAlerts(nextAlerts);
+            browser.IsNew = result.Comparison == null ? null : new Predicate<Alert>(result.Comparison.IsNew);
+            if (browser.IsNew == null) browser.OnlyNew = false;
+            SetPanelAlerts(result.Alerts);
 
             lastScan.Text = "Última leitura às " + time.ToString("HH:mm:ss") +
                 "   ·   " + result.Unresolved.ToString("N0") +
@@ -474,6 +500,10 @@ namespace DevShield
                 "   ·   " + result.Incomplete.ToString("N0") +
                 (result.Incomplete == 1 ? " leitura incompleta" : " leituras incompletas");
             if (result.SourceFailed) lastScan.Text += "   ·   Fonte indisponível";
+            if (decisions != null && decisions.Failed)
+                lastScan.Text = "Falha ao abrir decisões locais. Alertas visíveis.   ·   " + lastScan.Text;
+            if (result.Comparison != null) lastScan.Text += "   ·   " + result.Comparison.Summary;
+            if (finished != null) lastScan.Text += "   ·   " + finished.Timing;
             tips.SetToolTip(lastScan, lastScan.Text);
             lastScan.ForeColor = result.Incomplete > 0 || result.SourceFailed ? Theme.Amber : Theme.Ink;
             SetSources(osv, urls);
@@ -499,7 +529,6 @@ namespace DevShield
             int top = overview ? coverage.Top - 4 : summary.Bottom + 2;
             content.SetBounds(content.Left, top, content.Width, alerts.ClientSize.Height - top - 6);
             bool hasAlerts = current != null && Areas.CountFor(area) > 0;
-            count.Visible = current != null && (!overview || hasAlerts);
             Overview.Levels.SelectLevel(filter.SelectedIndex);
             bool canFilter = overview && current != null && Overview.Cves > 0;
             if (!canFilter) onlyCves = false;
@@ -508,8 +537,8 @@ namespace DevShield
             cveFilter.Glyph = onlyCves ? "\uE73E" : "\uE71C";
             cveFilter.Text = "CVEs (" + Overview.Cves.ToString("N0") + ")";
             cveFilter.AccessibleName = onlyCves ? "Limpar filtro de CVEs" : "Filtrar CVEs, " + Overview.Cves;
-            totals.Visible = current != null && !overview;
             filter.Visible = hasAlerts;
+            ArrangeBrowser();
             bool firstScan = current == null && notice == null && scanning && overview;
             Activity.Visible = firstScan;
             if (current == null || ShowingCoverage) clearAlerts.Visible = details.Visible = showLocation.Visible = Repair.Visible = false;
@@ -530,15 +559,18 @@ namespace DevShield
             totals.Text = Totals(area);
             tips.SetToolTip(totals, totals.Text);
             int total = BindAlerts(area, fromHistory);
-            count.Text = total > MaxRows ? "2.000 de " + total.ToString("N0") : total == 1 ? "1 alerta" : total.ToString("N0") + " alertas";
-            if (overview && !onlyCves && filter.SelectedIndex == 0 && total <= MaxRows) count.Text = "Alertas da pasta";
+            count.Text = total == 1 ? "1 alerta" : total.ToString("N0") + " alertas";
+            tips.SetToolTip(count, Totals(area));
             if (total == 0)
             {
                 Repair.Visible = false;
-                if (!hasAlerts && panelAlerts != current.Alerts && current.Alerts.Exists(a => AreaMenu.Includes(area, a)))
+                ArrangeBrowser();
+                if (!hasAlerts && clearedKeys != null && current.Alerts.Exists(a => AreaMenu.Includes(area, a) && clearedKeys.Contains(a.Identity)))
                     ShowEmpty("Lista de alertas limpa", "Os problemas que persistirem voltarão na próxima verificação.", true);
-                else if (filter.SelectedIndex > 0 && hasAlerts)
-                    ShowEmpty("Nenhum alerta com esses filtros", "Escolha outro nível ou limpe os filtros para ver os demais alertas.");
+                else if (!hasAlerts && panelAlerts != current.Alerts && current.Alerts.Exists(a => AreaMenu.Includes(area, a)))
+                    ShowEmpty("Alertas ignorados", "Abra Filtros e consulte os alertas ignorados para reativá-los.", true);
+                else if ((filter.SelectedIndex > 0 || browser.Active) && hasAlerts)
+                    ShowEmpty("Nenhum alerta com esses filtros", "Altere a busca ou limpe os filtros para ver os demais alertas.");
                 else if (current.IsSaved) ShowEmpty("Nenhum alerta na leitura salva", "Aguarde a conferência da pasta para ver o resultado atual.");
                 else if (current.FileCount == 0) ShowEmpty("Nenhum arquivo compatível", "Confira a pasta selecionada e as permissões de leitura.");
                 else if (area != Protection.Overview) ShowEmpty("Nenhum alerta nesta área", "Confira a cobertura e as leituras incompletas antes de prosseguir.");
@@ -578,12 +610,14 @@ namespace DevShield
         {
             clearAlerts.Visible = details.Visible = showLocation.Visible = Repair.Visible = false;
             tableHeader.Visible = Rows.Visible = detail.Visible = location.Visible = false;
-            int top = current == null || (Areas.Active == Protection.Overview && panelAlerts.Count == 0) ? 0 : tableHeader.Top;
+            int top = current == null ? 0 : tableHeader.Top;
             empty.SetBounds(0, top, content.Width, Activity.Bottom - top);
             empty.Visible = true;
             bool warning = current == null ? notice != null : current.Incomplete > 0 || current.SourceFailed;
-            if (cleared) empty.SetMessage(title, instruction, "\uE75C", Theme.Sky);
-            else if (current != null && filter.SelectedIndex > 0 && Areas.CountFor(Areas.Active) > 0)
+            if (cleared) empty.SetMessage(title, instruction, "\uE75C", Theme.Sky,
+                CanUndo && clearedKeys != null && current.Alerts.Exists(a =>
+                    AreaMenu.Includes(Areas.Active, a) && undoKeys.Contains(a.Identity)) ? "Desfazer limpeza" : null);
+            else if (current != null && (filter.SelectedIndex > 0 || browser.Active) && Areas.CountFor(Areas.Active) > 0)
                 empty.SetMessage(title, instruction, "\uE71C", Theme.Accent, "Limpar filtros");
             else if (warning) empty.SetMessage(title, instruction, "\uE7BA", Theme.Amber);
             else if (current == null && !scanning)
@@ -598,9 +632,10 @@ namespace DevShield
             var alert = Selection;
             UpdateLocationAction(alert);
             PackageFix fix = alert == null ? null : alert.Fix;
-            bool canUpdate = fix != null && !ShowingCoverage && current != null && !current.IsSaved &&
+            bool canUpdate = fix != null && !usingPrevious && !ShowingCoverage && current != null && !current.IsSaved &&
                 DependencyRepair.CanApply(current.Root, alert.RelativePath, fix.Package, fix.Target);
             Repair.Visible = !ShowingCoverage && (canUpdate || (alert != null && alert.CanRepairIgnore));
+            ArrangeBrowser();
             details.Visible = alert != null && !ShowingCoverage;
             detail.Visible = location.Visible = alert != null && !ShowingCoverage;
             content.Invalidate(new Rectangle(0, detail.Top, 10, location.Bottom - detail.Top));
@@ -608,7 +643,7 @@ namespace DevShield
             Repair.Text = Repair.AccessibleName = canUpdate ? "Reparar dependência" : "Reparar .gitignore";
             tips.SetToolTip(Repair, canUpdate ? "Confere a versão corrigida no OSV e altera só a declaração após confirmação." :
                 "Adiciona /.env ao .gitignore da mesma pasta, sem alterar o índice do Git.");
-            detail.Text = alert.Issue.Detail;
+            detail.Text = AlertBrowser.Origin(alert.RelativePath) + "  ·  " + alert.Issue.Detail;
             location.Text = alert.RelativePath;
             tips.SetToolTip(location, location.Text);
             tips.SetToolTip(detail, detail.Text);
@@ -626,6 +661,7 @@ namespace DevShield
             if (disposing)
             {
                 tips.Dispose();
+                browserMenu.Dispose();
                 rowMenu.Dispose();
                 if (linkFont != null) linkFont.Dispose();
                 if (Rows != null && Rows.SmallImageList != null) Rows.SmallImageList.Dispose();

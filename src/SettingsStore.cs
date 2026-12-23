@@ -9,14 +9,46 @@ namespace DevShield
 {
     internal sealed class Settings
     {
+        private int parallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount - 1));
+        private int cpuPercent = 25;
+        private int memoryMiB = 512;
+        private string[] excludedFolders = new string[0];
+
         public Settings() { AutoUpdateLists = true; }
 
         public string Folder { get; set; }
         public bool AutoUpdateLists { get; set; }
         public bool Osv { get; set; }
+        public bool PackageMaintenance { get; set; }
         public string PolicyPath { get; set; }
         public bool WatchExtensions { get; set; }
-        public Settings Copy() { return (Settings)MemberwiseClone(); }
+        public bool EconomyMode { get; set; }
+        public int Parallelism
+        {
+            get { return parallelism; }
+            set { parallelism = Math.Max(1, Math.Min(ScanBudget.MaxWorkers, value)); }
+        }
+        public int CpuPercent
+        {
+            get { return cpuPercent; }
+            set { cpuPercent = Math.Max(1, Math.Min(100, value)); }
+        }
+        public int MemoryMiB
+        {
+            get { return memoryMiB; }
+            set { memoryMiB = Math.Max(ScanBudget.MinMemory, Math.Min(ScanBudget.MaxMemory, value)); }
+        }
+        public string[] ExcludedFolders
+        {
+            get { return excludedFolders; }
+            set { excludedFolders = ScanBudget.NormalizeFolders(value); }
+        }
+        public Settings Copy()
+        {
+            var copy = (Settings)MemberwiseClone();
+            copy.excludedFolders = (string[])excludedFolders.Clone();
+            return copy;
+        }
         [ScriptIgnore] public string Key { get; set; }
         public string ProtectedKey { get; set; }
     }
@@ -27,6 +59,7 @@ namespace DevShield
         private readonly string settingsPath;
         public string DataDirectory { get { return directory; } }
         public readonly HistoryStore History;
+        internal readonly ScanEstimates Estimates = new ScanEstimates();
         public string ListPath { get { return PathFor(FeedSource.URLhaus); } }
 
         public string PathFor(FeedSource source)
@@ -159,9 +192,9 @@ namespace DevShield
             finally { File.Delete(temp); }
         }
 
-        public void Compare(string root, ScanResult scan)
+        public void Compare(string root, ScanResult scan, ScanBudget budget = null)
         {
-            TrustReference.For(directory, root).Compare(scan);
+            TrustReference.For(directory, root).Compare(scan, budget);
         }
 
         internal static void Commit(string temp, string path)

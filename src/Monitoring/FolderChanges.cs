@@ -10,13 +10,15 @@ namespace DevShield
         private const int BatchLimit = 2500;
         private readonly FileSystemWatcher files;
         private readonly FileSystemWatcher directories;
+        private readonly ScanBudget budget;
         private readonly HashSet<string> pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool reconcile;
         private DateTime first;
         private DateTime last;
 
-        public FolderChanges(string folder)
+        public FolderChanges(string folder, Settings settings = null)
         {
+            budget = new ScanBudget(settings);
             // Após uma exclusão, o caminho já não distingue pastas de arquivos sem interesse.
             files = Watch(folder, NotifyFilters.LastWrite | NotifyFilters.FileName, false);
             try
@@ -52,6 +54,7 @@ namespace DevShield
 
         private void Queue(string path, bool full)
         {
+            if (budget.Excludes(path)) return;
             if (full && GitEnvironment.IsScratch(path)) return;
             if (!full && !EnvironmentFiles.Related(path) && !FileAnalyzer.Supports(path) &&
                 !ExternalScripts.Candidate(path)) return;
