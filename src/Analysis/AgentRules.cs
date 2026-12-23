@@ -1,8 +1,6 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Text.RegularExpressions;
-using JsonMap = System.Collections.Generic.Dictionary<string, object>;
 
 namespace DevShield
 {
@@ -16,12 +14,6 @@ namespace DevShield
             @"\b(?:send|upload|post|forward|reveal|exfiltrate|envie|postar|enviar|compartilhe|revele|transmita)\b");
         private static readonly Regex Prohibition = FileScan.Pattern(
             @"\b(?:do not|don't|never|avoid|não|nunca|jamais|evite)\b");
-        private static readonly Regex McpServer = FileScan.Pattern(
-            @"(?:""(?:mcpServers|servers)""\s*:\s*\{\s*""|\[mcp_servers\.[^\]\r\n]{1,128}\])");
-        private static readonly Regex Command = FileScan.Pattern(
-            @"(?:""(?:command|url)""\s*:\s*""[^""]|(?m:^[ \t]*(?:command|url)[ \t]*=[ \t]*[""']))");
-        private static readonly Regex Hook = FileScan.Pattern(@"""hooks""\s*:\s*\{\s*""");
-        private static readonly Regex AutoTask = FileScan.Pattern(@"""runOn""\s*:\s*""folderOpen""");
 
         public static void Read(string name, string text, FileScan scan)
         {
@@ -31,23 +23,10 @@ namespace DevShield
                 ReadInstructions(text, scan);
                 return;
             }
-            if (McpServer.IsMatch(text) && Command.IsMatch(text))
-                Review(scan, "Servidor MCP configurado",
-                    "Confira o comando ou endereço do servidor, a procedência e o acesso aos dados antes de habilitar.");
-            if (Hook.IsMatch(text) && Command.IsMatch(text))
-                Review(scan, "Hook de agente configurado",
-                    "Confira em quais eventos o agente pode executar o comando ou acionar o serviço.");
-            if (name == "tasks.json" && AutoTask.IsMatch(text))
-                Review(scan, "Tarefa do VS Code ao abrir a pasta",
-                    "Verifique o comando e seus argumentos antes de permitir tarefas automáticas.");
-            if (name.EndsWith(".json", StringComparison.Ordinal))
+            if (name.EndsWith(".json", StringComparison.Ordinal) || name == "config.toml")
             {
-                var config = NodeManifest.Parse(text);
-                if (config != null)
-                {
-                    ReadCommands(config, scan);
-                    return;
-                }
+                AgentSettings.Read(name, text, scan);
+                return;
             }
             using (var reader = new StringReader(text))
             {
@@ -56,26 +35,6 @@ namespace DevShield
                     if (!line.TrimStart().StartsWith("//", StringComparison.Ordinal))
                         InstallSignals.Examine(line, "configuração ou hook de agente", "", scan, Protection.Agents);
             }
-        }
-
-        private static void ReadCommands(object node, FileScan scan)
-        {
-            var map = node as JsonMap;
-            if (map != null)
-            {
-                object command;
-                object args;
-                if (map.TryGetValue("command", out command) && command is string)
-                {
-                    string script = (string)command;
-                    if (map.TryGetValue("args", out args) && args is object[])
-                        script += " " + String.Join(" ", ((object[])args).OfType<string>());
-                    InstallSignals.Examine(script, "comando de agente ou do VS Code", "", scan, Protection.Agents);
-                }
-                foreach (object child in map.Values) ReadCommands(child, scan);
-            }
-            else if (node is object[])
-                foreach (object child in (object[])node) ReadCommands(child, scan);
         }
 
         private static void ReadInstructions(string text, FileScan scan)
@@ -97,11 +56,6 @@ namespace DevShield
                     InstallSignals.Examine(line, "instrução de agente", "", scan, Protection.Agents);
                 }
             }
-        }
-
-        private static void Review(FileScan scan, string title, string detail)
-        {
-            scan.Report.Findings.Add(new Finding("Revisar", title, detail, "", Protection.Agents));
         }
     }
 }

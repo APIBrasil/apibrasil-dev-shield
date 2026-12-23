@@ -12,12 +12,13 @@ namespace DevShield
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
 
         // Sem o Git local, reconhecer as formas comuns, respeitando a última regra aplicável.
-        public static bool HasRule(string root, string folder)
+        public static bool HasRule(string root, string folder, ScanBudget budget = null)
         {
             var directory = new DirectoryInfo(folder);
             while (directory != null && (directory.FullName.TrimEnd('\\') + "\\").StartsWith(root, StringComparison.OrdinalIgnoreCase))
             {
                 string path = Path.Combine(directory.FullName, ".gitignore");
+                if (budget != null && budget.Excludes(path)) break;
                 if (File.Exists(path))
                 {
                     using (var stream = LocalSource.Open(path))
@@ -28,6 +29,7 @@ namespace DevShield
                     }
                 }
                 var git = Path.Combine(directory.FullName, ".git");
+                if (budget != null && budget.Excludes(git)) break;
                 if (Directory.Exists(git) || File.Exists(git)) break;
                 directory = directory.Parent;
             }
@@ -64,10 +66,11 @@ namespace DevShield
             }
         }
 
-        public static string Repair(string folder, string relative)
+        private static string RulesPath(string folder, string relative)
         {
             string root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
             if (String.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains(":") ||
+                Array.Exists(relative.Split('\\', '/'), part => part == "." || part == ".." || part.Length == 0) ||
                 !Path.GetFileName(relative).Equals(".env", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
             string env = Path.GetFullPath(Path.Combine(root, relative));
@@ -77,11 +80,28 @@ namespace DevShield
                 !FolderIndex.IsLocal(parent) || !File.Exists(env) ||
                 (File.GetAttributes(env) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
 
-            string path = Path.Combine(parent, ".gitignore");
+            return Path.Combine(parent, ".gitignore");
+        }
+
+        internal static string Preview(string folder, string relative)
+        {
+            string path = RulesPath(folder, relative);
+            try
+            {
+                using (var input = LocalSource.Open(path)) return FileAnalyzer.Fingerprint(Read(input));
+            }
+            catch (FileNotFoundException) { return ""; }
+        }
+
+        public static string Repair(string folder, string relative, string expected = null)
+        {
+            string path = RulesPath(folder, relative);
+            // Se o usuário confirmou a criação, não anexar a regra a um arquivo que surgiu na espera.
+            var mode = expected == null ? FileMode.OpenOrCreate : expected == "" ? FileMode.CreateNew : FileMode.Open;
             // Segurar o mesmo arquivo exclusivo da validação até a escrita. Nunca truncar nem seguir links.
             const uint readWrite = 0xc0000000, openReparsePoint = 0x00200000;
             using (var handle = CreateFileW(@"\\?\" + path, readWrite, FileShare.None, IntPtr.Zero,
-                FileMode.OpenOrCreate, openReparsePoint, IntPtr.Zero))
+                mode, openReparsePoint, IntPtr.Zero))
             {
                 FileInformation file;
                 if (handle.IsInvalid || !GetFileInformationByHandle(handle, out file) || file.Links != 1 ||
@@ -90,6 +110,8 @@ namespace DevShield
                 using (var stream = new FileStream(handle, FileAccess.ReadWrite))
                 {
                     string text = Read(stream);
+                    if (!String.IsNullOrEmpty(expected) && FileAnalyzer.Fingerprint(text) != expected)
+                        throw new InvalidDataException();
                     // Uma negação com curinga pode desfazer uma regra antiga. Só a última linha é inequívoca.
                     string last = text.TrimEnd('\n', '\r', ' ');
                     last = last.Substring(last.LastIndexOf('\n') + 1);

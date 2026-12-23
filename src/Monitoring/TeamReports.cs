@@ -41,6 +41,7 @@ namespace DevShield
                     "Confira se a lista local contém uma chave de pacote e versão exata por linha.", "", Protection.Team)));
                 return;
             }
+            result.PolicyDigest = FileAnalyzer.Fingerprint(String.Join("\n", prohibited.OrderBy(k => k, StringComparer.Ordinal)));
             foreach (var package in result.Packages ?? new Package[0])
                 if (prohibited.Remove(package.Key))
                     result.Alerts.Add(new Alert("Dev Shield", new Finding("Alto", "Versão proibida pela equipe",

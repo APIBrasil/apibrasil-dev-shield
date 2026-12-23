@@ -15,13 +15,26 @@ namespace DevShield
         public readonly string Name;
         public readonly string Version;
         public readonly string Key;
+        public readonly bool Deprecated;
+        public readonly DateTime PublishedUtc;
 
-        public Package(string ecosystem, string name, string version)
+        public Package(string ecosystem, string name, string version, bool deprecated = false, DateTime publishedUtc = default(DateTime))
         {
             Ecosystem = ecosystem;
             Name = name;
             Version = version;
             Key = ecosystem + "/" + name + "@" + version;
+            Deprecated = deprecated;
+            PublishedUtc = publishedUtc;
+        }
+
+        // Uma declaração direta pode repetir a versão do lock sem os metadados da instalação.
+        internal Package Combine(Package other)
+        {
+            if (PublishedUtc >= other.PublishedUtc && (Deprecated || !other.Deprecated)) return this;
+            if (other.PublishedUtc >= PublishedUtc && (other.Deprecated || !Deprecated)) return other;
+            return new Package(Ecosystem, Name, Version, Deprecated || other.Deprecated,
+                PublishedUtc > other.PublishedUtc ? PublishedUtc : other.PublishedUtc);
         }
     }
 
@@ -32,13 +45,16 @@ namespace DevShield
         public readonly string Detail;
         public readonly string Package;
         public readonly Protection Area;
-        public Finding(string level, string title, string detail, string package, Protection area = Protection.Dependencies)
+        public readonly string Evidence;
+        public Finding(string level, string title, string detail, string package, Protection area = Protection.Dependencies,
+                       string evidence = "")
         {
             Area = area;
             Level = level;
             Title = title;
             Detail = detail;
             Package = package ?? "";
+            Evidence = evidence ?? "";
         }
     }
 
@@ -77,47 +93,58 @@ namespace DevShield
         public int Unresolved = 0;
         public string Warning = "";
 
-        // A maior parte do índice é código-fonte sem dados de instalação, inclusive após restaurar o cache.
-        private sealed class Installation
+        // Fontes sem dependências nem configurações de agente dispensam esses campos.
+        private sealed class AdditionalData
         {
             public string Digest = "";
             public string Owner = "";
             public List<DependencyVersion> Ranges;
             public Dictionary<string, DependencyVersion> Pins;
             public Dictionary<string, HashSet<string>> ResolvedOwners;
+            public ReportEntries<AgentConfiguration> Agents;
         }
 
-        private Installation installation;
-        private Installation EnsureInstallation()
+        private AdditionalData additional;
+        private AdditionalData EnsureAdditionalData()
         {
-            return installation ?? (installation = new Installation());
+            return additional ?? (additional = new AdditionalData());
+        }
+
+        public ReportEntries<AgentConfiguration> AgentConfigurations
+        {
+            get { return additional == null ? default(ReportEntries<AgentConfiguration>) : additional.Agents; }
+        }
+
+        public void AddAgent(AgentConfiguration item)
+        {
+            EnsureAdditionalData().Agents.Add(item);
         }
 
         public string InstallDigest
         {
-            get { return installation == null ? "" : installation.Digest; }
-            set { if (installation != null || value != "") EnsureInstallation().Digest = value; }
+            get { return additional == null ? "" : additional.Digest; }
+            set { if (additional != null || value != "") EnsureAdditionalData().Digest = value; }
         }
         public string Owner
         {
-            get { return installation == null ? "" : installation.Owner; }
-            set { if (installation != null || value != "") EnsureInstallation().Owner = value; }
+            get { return additional == null ? "" : additional.Owner; }
+            set { if (additional != null || value != "") EnsureAdditionalData().Owner = value; }
         }
         public List<DependencyVersion> Ranges
         {
-            get { return installation == null ? null : installation.Ranges; }
-            set { EnsureInstallation().Ranges = value; }
+            get { return additional == null ? null : additional.Ranges; }
+            set { EnsureAdditionalData().Ranges = value; }
         }
         public Dictionary<string, DependencyVersion> Pins
         {
-            get { return installation == null ? null : installation.Pins; }
-            set { EnsureInstallation().Pins = value; }
+            get { return additional == null ? null : additional.Pins; }
+            set { EnsureAdditionalData().Pins = value; }
         }
         public Dictionary<string, HashSet<string>> ResolvedOwners
         {
             get
             {
-                var data = EnsureInstallation();
+                var data = EnsureAdditionalData();
                 if (data.ResolvedOwners == null)
                     data.ResolvedOwners = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
                 return data.ResolvedOwners;

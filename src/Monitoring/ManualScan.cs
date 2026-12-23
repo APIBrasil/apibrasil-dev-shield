@@ -37,7 +37,7 @@ namespace DevShield
             var batch = current.Read();
             int count = done + batch.Files;
             return stage + "   ·   " + count.ToString("N0") + (count == 1 ? " arquivo" : " arquivos") +
-                "\r\n" + batch.LastPath;
+                "\r\n" + batch.Timing;
         }
 
         public ManualScanResult Run(ManualScanOptions options, CancellationToken token, string[] drives = null)
@@ -54,19 +54,28 @@ namespace DevShield
             {
                 token.ThrowIfCancellationRequested();
                 string label = options.Scope == ScanScope.Folder ? summary.Scope : DriveName(root);
+                foreach (var folder in settings.ExcludedFolders)
+                {
+                    if (ScanBudget.InFolder(folder, root))
+                        summary.Notes.Add(label + " · Destino inteiro excluído nos ajustes.");
+                    else if (ScanBudget.InFolder(root, folder))
+                        summary.Notes.Add(label + " · Pasta ignorada · " +
+                            ActivityEntry.SafePath(folder.Substring(Path.GetFullPath(root).TrimEnd('\\').Length + 1)));
+                }
                 stage = "Lendo " + label;
                 try
                 {
                     if (!FolderIndex.IsLocal(root)) throw new InvalidDataException();
                     settings.Folder = root;
                     var inspection = new Inspection(settings, store, query, null, http);
+                    inspection.EnableCache();
                     var read = new ScanResult { Root = Path.GetFullPath(root).TrimEnd('\\') + "\\" };
                     reads.Add(read);
                     progress = inspection.Progress;
                     inspection.RunBatches(token, snapshot => {
                         Include(summary, read, snapshot, label);
-                        done = summary.FileCount;
                     });
+                    summary.Notes.Add(label + " · " + progress.Read().Timing);
                 }
                 catch (Exception error)
                 {
@@ -74,7 +83,7 @@ namespace DevShield
                     summary.Incomplete++;
                     summary.Notes.Add(label + " · Não foi possível concluir a leitura. Confira o acesso.");
                 }
-                finally { progress = null; }
+                finally { progress = null; done = summary.FileCount; }
             }
 
             // Depois de iniciar os movimentos, mostrar o resultado das ações inclusive se o PDF falhar.
@@ -156,9 +165,18 @@ namespace DevShield
             {
                 stage = "Conferindo os pacotes para a quarentena…";
                 string note;
+                var alert = read.Alerts[group.First()];
+                if (settings.ExcludedFolders.Length != 0 && PackageQuarantine.Candidate(read, alert) != null &&
+                    PackageQuarantine.Candidate(read, alert, settings.ExcludedFolders) == null)
+                {
+                    summary.QuarantineFailures++;
+                    foreach (int i in group) read.Alerts[i] = WithNote(read.Alerts[i],
+                        "O pacote contém uma pasta ignorada. A quarentena automática não foi executada.");
+                    continue;
+                }
                 try
                 {
-                    if (!vault.Isolate(read, read.Alerts[group.First()])) continue;
+                    if (!vault.Isolate(read, alert)) continue;
                     summary.Quarantined++;
                     note = "Pacote enviado para a quarentena.";
                 }

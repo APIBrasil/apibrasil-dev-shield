@@ -17,11 +17,6 @@ namespace DevShield
             @"(?:^|[,{])\s*['""]?privileged['""]?\s*:\s*['""]?(?:true|yes|on|1)\b");
         private static readonly Regex HostAccess = FileScan.Pattern(
             @"(?:/(?:var/)?run/docker\.sock\b|^(?:-\s*['""]?/\s*:|(?:network_mode|pid)\s*:\s*['""]?host\b))");
-        private static readonly Regex AllInterfaces = FileScan.Pattern(
-            @"(?:^|[\[,])\s*['""]?(?:(?:0\.0\.0\.0|\[::\]):)?\d{1,5}(?:-\d{1,5})?:" +
-            @"\d{1,5}(?:-\d{1,5})?(?:/(?:udp|tcp))?['""]?(?=\s|[,\]]|$)");
-        private static readonly Regex SpecificHost = FileScan.Pattern(
-            @"^host_ip:\s*['""]?(?!(?:0\.0\.0\.0|::)(?:['""\s]|$))[a-f0-9:]");
         private static readonly Regex CopiesSecret = FileScan.Pattern(
             @"^(?:copy|add)\b.{0,512}?[\s/""'](?:\.env(?:\.[\w.-]+)?|\.ssh|\.aws|\.npmrc)(?=[\s/""',]|$)");
         private static readonly Regex Recommends = FileScan.Pattern(
@@ -31,9 +26,12 @@ namespace DevShield
         {
             if (name == "config")
             {
-                if (GitPassword.IsMatch(text))
-                    Add(scan, Protection.Git, "Alto", "Credencial no endereço remoto do Git",
-                        "Remova a senha ou o token da URL e troque a credencial caso tenha sido exposta.");
+                var credential = GitPassword.Match(text);
+                if (credential.Success)
+                    scan.Report.Findings.Add(new Finding("Alto", "Credencial no endereço remoto do Git",
+                        "Linha " + CredentialSignals.LineAt(text, credential.Index) + ". Confiança alta. " +
+                        "Remova a senha ou o token da URL e troque a credencial caso tenha sido exposta.",
+                        "", Protection.Git, scan.CredentialEvidence ?? FileAnalyzer.Fingerprint(text)));
                 if (GitCommand.IsMatch(text))
                     Add(scan, Protection.Git, "Revisar", "Comando ou diretório de hooks definido no Git",
                         "Confirme a origem dos comandos e o destino dos hooks antes de usar o repositório.");
@@ -52,9 +50,7 @@ namespace DevShield
         {
             bool compose = name.EndsWith(".yml", StringComparison.Ordinal) || name.EndsWith(".yaml", StringComparison.Ordinal);
             string source = WithoutComments(text).Replace("\\\r\n", " ").Replace("\\\n", " ");
-            if (compose && PublishesPorts(source))
-                Add(scan, Protection.Docker, "Revisar", "Porta publicada sem restrição de interface",
-                    "Confira se o serviço deve aceitar conexões de outras máquinas. Para uso local, restrinja o endereço de publicação.");
+            if (compose) ComposePorts.Read(text, scan);
             using (var reader = new StringReader(source))
             {
                 string line;
@@ -73,41 +69,6 @@ namespace DevShield
                     if (compose || line.StartsWith("RUN ", StringComparison.OrdinalIgnoreCase))
                         InstallSignals.Examine(line, "comando do Docker", "", scan, Protection.Docker);
                 }
-            }
-        }
-
-        private static bool PublishesPorts(string source)
-        {
-            using (var reader = new StringReader(source))
-            {
-                bool published = false;
-                bool specificHost = false;
-                int indent = -1;
-                string raw;
-                while ((raw = reader.ReadLine()) != null)
-                {
-                    string line = raw.TrimStart();
-                    if (line.Length == 0) continue;
-                    int depth = raw.Length - line.Length;
-                    bool item = line.StartsWith("- ", StringComparison.Ordinal);
-                    if (item || depth <= indent)
-                    {
-                        if (published && !specificHost) return true;
-                        published = specificHost = false;
-                        if (depth < indent || !item) indent = -1;
-                    }
-                    if (line.StartsWith("ports:", StringComparison.Ordinal))
-                    {
-                        indent = depth;
-                        line = line.Substring(6).TrimStart();
-                    }
-                    if (indent < 0) continue;
-                    if (item) line = line.Substring(2).TrimStart();
-                    if (AllInterfaces.IsMatch(line)) return true;
-                    published |= line.StartsWith("published:", StringComparison.Ordinal);
-                    specificHost |= SpecificHost.IsMatch(line);
-                }
-                return published && !specificHost;
             }
         }
 

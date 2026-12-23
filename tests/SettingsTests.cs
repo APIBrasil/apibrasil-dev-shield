@@ -17,6 +17,16 @@ namespace DevShield
                     "Começar com listas públicas e sem consultas de pacotes ou chave");
                 File.WriteAllText(Path.Combine(directory, "settings.json"), "{}");
                 Check.True(store.Load().AutoUpdateLists, "Ativar listas diárias em perfis antigos");
+                string profile = Path.Combine(directory, "settings.json");
+                File.WriteAllText(profile, @"{""Osv"":true,""Parallelism"":999,""CpuPercent"":-5,""MemoryMiB"":1}");
+                var legacy = store.Load();
+                store.Save(legacy);
+                var saved = new System.Web.Script.Serialization.JavaScriptSerializer()
+                    .Deserialize<System.Collections.Generic.Dictionary<string,object>>(File.ReadAllText(profile));
+                Check.True(legacy.Osv && saved.ContainsKey("PackageMaintenance") && !(bool)saved["PackageMaintenance"],
+                    "O OSV de um perfil antigo não autoriza manutenção de pacotes");
+                Check.True((int)saved["Parallelism"] <= 8 && (int)saved["CpuPercent"] > 0 && (int)saved["MemoryMiB"] >= 128,
+                    "Aplicar limites seguros mesmo quando o perfil foi editado fora do aplicativo");
                 settings.AutoUpdateLists = false;
                 settings.Folder = directory;
                 settings.Key = "TEST_ONLY_DEVSHIELD";

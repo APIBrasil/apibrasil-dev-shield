@@ -14,6 +14,12 @@ namespace DevShield
         public readonly string MalwareId;
         public readonly string Identity;
         private string notificationKey;
+        private string decisionKey;
+        internal string DecisionKey
+        {
+            get { return decisionKey ?? (decisionKey = FileAnalyzer.Fingerprint(Identity + "\0" + Issue.Level + "\0" + MalwareId)); }
+            set { decisionKey = value; }
+        }
         public string NotificationKey
         {
             get { return notificationKey ?? (notificationKey = FileAnalyzer.Fingerprint(Identity)); }
@@ -38,13 +44,20 @@ namespace DevShield
             // A prévia local e a confirmação pelo OSV têm detalhes distintos, mas notificam o mesmo risco.
             if (localMalware)
                 notificationKey = FileAnalyzer.Fingerprint(path + "|" + issue.Area + "|Datadog|" + issue.Package);
-            Identity = path + "|" + issue.Area + "|" + (identityTitle ?? issue.Title) + "|" + issue.Package + "|" + issue.Detail + "|" + evidence;
+            Identity = path + "|" + issue.Area + "|" + (identityTitle ?? issue.Title) + "|" + issue.Package + "|" + issue.Detail + "|" +
+                (String.IsNullOrEmpty(evidence) ? issue.Evidence : evidence);
         }
     }
 
     internal sealed class ScanResult
     {
         public readonly List<Alert> Alerts = new List<Alert>();
+        internal string ComparisonScope = "";
+        internal string PolicyDigest = "";
+        internal ScanComparison Comparison;
+        internal readonly HashSet<string> ProjectMarkers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        internal readonly Dictionary<string,string> AgentConfigurations = new Dictionary<string,string>();
+        internal readonly Dictionary<string,AgentConfiguration> AgentDetails = new Dictionary<string,AgentConfiguration>();
         public Package[] Packages;
         // A prévia guarda totais, sem recriar pacotes ou referências de confiança.
         internal int? SavedPackageCount;
@@ -101,6 +114,9 @@ namespace DevShield
             Manifests = local.Manifests;
             UrlCount = local.UrlCount;
             Alerts.AddRange(local.Alerts);
+            ProjectMarkers.UnionWith(local.ProjectMarkers);
+            AgentConfigurations = new Dictionary<string,string>(local.AgentConfigurations);
+            AgentDetails = new Dictionary<string,AgentConfiguration>(local.AgentDetails);
             Packages = (Package[])local.Packages.Clone();
             Coverage = new Dictionary<Protection,int>(local.Coverage);
             Fingerprints = new Dictionary<string,string>(local.Fingerprints, StringComparer.OrdinalIgnoreCase);
@@ -140,15 +156,22 @@ namespace DevShield
                 foreach (var package in data.Packages)
                 {
                     token.ThrowIfCancellationRequested();
-                    packages[package.Key] = package;
+                    Package known;
+                    packages[package.Key] = packages.TryGetValue(package.Key, out known) ? known.Combine(package) : package;
                 }
                 if (data.InstallInput == true) scan.Manifests++;
-                if (data.InstallInput.HasValue && data.Digest.Length == 0 &&
+                if (data.InstallInput.HasValue && data.Digest.Length == 0 && data.AgentConfigurations.Count == 0 &&
+                    !data.InstallInput.Value && !pair.Key.EndsWith(@"\.git\config", StringComparison.OrdinalIgnoreCase) &&
                     data.Findings.Count == 0 && data.Urls.Count == 0) continue;
                 string path = pair.Key.Substring(index.Root.Length);
+                if (data.InstallInput == true || path.EndsWith(@".git\config", StringComparison.OrdinalIgnoreCase))
+                    scan.ProjectMarkers.Add(path);
+                AgentBaseline.Collect(scan, path, data);
                 if (!data.InstallInput.HasValue && FileAnalyzer.IsInstallInput(path)) scan.Manifests++;
                 if (data.Digest.Length > 0) scan.Fingerprints[path] = data.Digest + ":" + data.InstallDigest;
-                foreach (var finding in data.Findings) scan.Add(seen, path, finding);
+                foreach (var finding in data.Findings)
+                    scan.Add(seen, path, finding, String.IsNullOrEmpty(finding.Evidence)
+                        ? data.Digest + data.InstallDigest : finding.Evidence);
                 if (matches != null)
                     foreach (var address in data.Urls)
                     {

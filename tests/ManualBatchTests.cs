@@ -19,8 +19,93 @@ namespace DevShield
                 CancelsBetweenFolders(root.CreateSubdirectory("cancel"));
                 ExcludesQuarantine(root.CreateSubdirectory("isolation"));
                 ReportsEmptyFolder(root.CreateSubdirectory("empty"));
+                RespectFolderBoundaries(root.CreateSubdirectory("scope"), root.CreateSubdirectory("settings"));
+                DoNotMoveExcludedChildren(root.CreateSubdirectory("quarantine"), root.CreateSubdirectory("store"));
+                ExcludeIndirectPolicy(root.CreateSubdirectory("policy-project"), root.CreateSubdirectory("policy-storage"));
             }
             finally { root.Delete(true); }
+        }
+
+        private static void ExcludeIndirectPolicy(DirectoryInfo folder, DirectoryInfo data)
+        {
+            var blocked = folder.CreateSubdirectory("private");
+            string policy = Path.Combine(blocked.FullName, "team.txt");
+            File.WriteAllText(policy, "PyPI/sample@1.0");
+            File.WriteAllText(Path.Combine(folder.FullName, "requirements.txt"), "sample==1.0");
+            var settings = new Settings { Folder = folder.FullName, PolicyPath = policy,
+                ExcludedFolders = new[] { blocked.FullName } };
+            var store = new SettingsStore(data.FullName);
+            var worker = new Inspection(settings, store, null);
+            var first = worker.Run(null, CancellationToken.None).Result;
+            Check.True(first.SourceFailed && first.PolicyDigest == "" && first.Alerts.Single().Issue.Area == Protection.Team &&
+                first.Alerts.Single().Issue.Title.Contains("ignorada") && !first.Alerts.Single().Identity.Contains(policy),
+                "Uma política em pasta ignorada não participa da análise nem da comparação");
+            using (File.Open(policy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var changed = worker.Run(new string[0], CancellationToken.None).Result;
+                Check.Equal(first.Alerts.Single().Identity, changed.Alerts.Single().Identity,
+                    "Não depender da disponibilidade de uma política excluída na atualização incremental");
+                var batches = new List<Snapshot>();
+                worker.RunBatches(CancellationToken.None, batches.Add, 1);
+                Check.True(batches.All(item => item.Result.SourceFailed) &&
+                    batches.SelectMany(item => item.Result.Alerts).Single().Identity == first.Alerts.Single().Identity,
+                    "Informar a mesma exclusão nos lotes manuais");
+            }
+            var explicitCheck = Preflight.Inspect(settings, store, CancellationToken.None).Result;
+            Check.True(!explicitCheck.SourceFailed && explicitCheck.PolicyDigest != "" &&
+                explicitCheck.Alerts.Single().Issue.Level == "Alto", "A política continua obrigatória pelo terminal");
+        }
+
+        private static void DoNotMoveExcludedChildren(DirectoryInfo folder, DirectoryInfo data)
+        {
+            var package = folder.CreateSubdirectory(@"node_modules\sample");
+            string ignored = package.CreateSubdirectory("private").FullName;
+            File.WriteAllText(Path.Combine(package.FullName, "package.json"), @"{""name"":""sample"",""version"":""1.0.0""}");
+            var settings = new Settings { Osv = true, ExcludedFolders = new[] { ignored } };
+            var worker = new ManualScan(settings, new SettingsStore(data.FullName), (items, token) =>
+                items.ToDictionary(p => p.Key, p => new[] { "MAL-2026-123" }));
+            var result = worker.Run(new ManualScanOptions { Target = folder.FullName, Pdf = false }, CancellationToken.None);
+            Check.True(result.Alerts.Count > 0 && result.Quarantined == 0 && Directory.Exists(ignored) &&
+                result.Alerts.Any(a => a.Issue.Detail.Contains("pasta ignorada")),
+                "A quarentena automática não pode ler nem mover subpastas excluídas");
+        }
+
+        private static void RespectFolderBoundaries(DirectoryInfo folder, DirectoryInfo data)
+        {
+            var skipped = folder.CreateSubdirectory("build");
+            var sibling = folder.CreateSubdirectory("builder");
+            string hidden = Path.Combine(skipped.FullName, "start.js");
+            string visible = Path.Combine(sibling.FullName, "requirements.txt");
+            File.WriteAllText(hidden, "eval(atob(input))");
+            File.WriteAllText(visible, "sample==1.0");
+            File.WriteAllText(Path.Combine(skipped.FullName, ".env"), "");
+            File.WriteAllText(Path.Combine(folder.FullName, "package.json"),
+                @"{""scripts"":{""install"":""node ./build/start.js""}}");
+            var store = new SettingsStore(data.FullName);
+            File.WriteAllText(Path.Combine(data.FullName, "settings.json"), new System.Web.Script.Serialization.JavaScriptSerializer()
+                .Serialize(new { Folder = folder.FullName, ExcludedFolders = new[] { skipped.FullName.ToUpperInvariant() + @"\" } }));
+            var options = store.Load();
+            var scan = new Inspection(options, store, null);
+            var first = scan.Run(null, CancellationToken.None).Result;
+            Check.Equal(2, first.FileCount, "Ignorar a pasta inteira, inclusive o script referenciado");
+            Check.True(first.Alerts.Count == 0 && first.Packages.Single().Name == "sample",
+                "A exclusão não oculta o projeto vizinho e não produz aviso do .env");
+            var changed = scan.Run(new[] { hidden, Path.Combine(skipped.FullName, ".env") }, CancellationToken.None);
+            Check.True(changed.Result.FileCount == 2 && scan.Progress.Read().Files == 0 && changed.Result.Alerts.Count == 0,
+                "O lote incremental não reabre arquivos excluídos");
+            var batches = new List<Snapshot>();
+            scan.RunBatches(CancellationToken.None, batches.Add, 1);
+            Check.Equal(2, batches.Sum(item => item.Result.FileCount), "Ignorar as mesmas pastas nos lotes manuais");
+            var manual = new ManualScan(options, store).Run(new ManualScanOptions {
+                Target = folder.FullName, Quarantine = false, Pdf = false }, CancellationToken.None);
+            Check.True(manual.FileCount == 2 && manual.Notes.Any(note => note.Contains("BUILD")),
+                "Exibir as exclusões no resultado manual");
+            var explicitCheck = Preflight.Inspect(options, store, CancellationToken.None);
+            Check.True(explicitCheck.Result.FileCount == 3 && explicitCheck.Result.Alerts.Any(a => a.RelativePath == @"build\start.js"),
+                "A exclusão do monitor não autoriza omissões na verificação do terminal");
+            options.ExcludedFolders = new[] { folder.FullName };
+            var excluded = new Inspection(options, store, null).Run(null, CancellationToken.None).Result;
+            Check.True(excluded.Incomplete > 0 && excluded.FileCount == 0, "Não declarar completa uma raiz totalmente excluída");
         }
 
         private static void KeepsLocksAndScriptReferences(DirectoryInfo folder)

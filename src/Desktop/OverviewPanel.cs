@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
@@ -32,10 +33,10 @@ namespace DevShield
             AccessibleRole = AccessibleRole.Grouping;
             Controls.Add(Levels);
             Arrange();
-            LoadResult(null);
+            LoadResult(null, null);
         }
 
-        internal void LoadResult(ScanResult scan)
+        internal void LoadResult(ScanResult scan, List<Alert> alerts)
         {
             Cves = Critical = High = Review = 0;
             if (scan == null)
@@ -44,7 +45,7 @@ namespace DevShield
                 SetNumbers(null, null, null, null);
                 return;
             }
-            foreach (var alert in scan.Alerts)
+            foreach (var alert in alerts)
             {
                 if (alert.IsCve) Cves++;
                 if (alert.Issue.Level == "Crítico") Critical++;

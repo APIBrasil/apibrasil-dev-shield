@@ -12,7 +12,9 @@ Antes do próximo commit, revise alertas sobre arquivos .env fora do .gitignore,
 
 Escolha uma pasta de projetos no Windows. O APIBrasil Dev Shield acompanha as mudanças e indica quais arquivos revisar e por quê. O aplicativo requer .NET Framework 4.8 ou superior.
 
-Filtre os alertas por gravidade e clique em Mostrar no Explorador para localizar o arquivo. Se faltar uma regra para o .env, adicione-a ao .gitignore pelo painel. Essa regra não interrompe o rastreamento de arquivos já incluídos no Git.
+Busque alertas por projeto, pacote ou CVE. Filtre por gravidade e origem, compare verificações completas e clique em Mostrar no Explorador para localizar o arquivo. Se faltar uma regra para o .env, adicione-a ao .gitignore pelo painel. Essa regra não interrompe o rastreamento de arquivos já incluídos no Git.
+
+Em Fontes e ajustes, configure pastas ignoradas e o modo econômico. Para consultar a manutenção de um pacote no npm ou no PyPI, ative a permissão separada e escolha o pacote em Investigar. O registro recebe o nome do pacote escolhido, inclusive se for privado.
 
 A análise local funciona sem conta e sem conexão. As consultas de vulnerabilidades começam desligadas. Se você as ativar, o OSV recebe o nome, a versão exata e o ecossistema dos pacotes, inclusive privados. Mantenha a opção desligada se esses dados forem confidenciais.
 

@@ -34,18 +34,18 @@ namespace DevShield
         private bool changed;
         private bool failed;
 
-        private AnalysisCache(string directory, string root, Action<string,string,string> log)
+        private AnalysisCache(string directory, string root, Action<string,string,string> log, string exclusions)
         {
             this.log = log;
             string folder = FileAnalyzer.Fingerprint(root.ToUpperInvariant());
             path = Path.Combine(directory, "analysis-" + folder + ".dat");
             // Outra compilação pode ter regras novas, mesmo quando a preferência e o texto não mudaram.
-            scope = Encoding.UTF8.GetBytes("Dev Shield · Análise " + typeof(AnalysisCache).Module.ModuleVersionId + folder);
+            scope = Encoding.UTF8.GetBytes("Dev Shield · Análise " + typeof(AnalysisCache).Module.ModuleVersionId + folder + exclusions);
         }
 
-        public static AnalysisCache Open(string directory, string root, Action<string,string,string> log)
+        public static AnalysisCache Open(string directory, string root, Action<string,string,string> log, string exclusions = "")
         {
-            var cache = new AnalysisCache(directory, root, log);
+            var cache = new AnalysisCache(directory, root, log, exclusions);
             if (!File.Exists(cache.path)) return cache;
             try { cache.Load(); }
             catch (Exception error)
@@ -87,7 +87,7 @@ namespace DevShield
             if (hash != null) hash.Dispose();
         }
 
-        // Um único leitor por varredura. Evitar uma cópia UTF-8 completa do texto a cada consulta.
+        // A impressão reutiliza o buffer desta varredura sob a trava das entradas.
         private string Fingerprint(string text)
         {
             if (hash == null) hash = SHA256.Create();
@@ -115,18 +115,23 @@ namespace DevShield
         public FileReport Analyze(string path, string text, bool script, FileAnalyzer.Classification input, out bool reused)
         {
             if (text.Length > 0 && text[0] == '\uFEFF') text = text.TrimStart('\uFEFF');
-            string digest = Fingerprint(text);
-            string key = Fingerprint((script ? "S" : "F") + path + "\0" + digest);
+            string digest, key;
             Entry entry;
+            lock (entries)
+            {
+                digest = Fingerprint(text);
+                key = Fingerprint((script ? "S" : "F") + path + "\0" + digest);
+                entries.TryGetValue(key, out entry);
+            }
             FileReport result = null;
-            if (entries.TryGetValue(key, out entry))
+            if (entry.Data != null)
             {
                 try { result = Decode(entry.Data, text, digest); }
                 catch (Exception error)
                 {
                     if (!Unavailable(error)) throw;
                     // Uma entrada inválida só impede o reaproveitamento deste arquivo.
-                    changed = true;
+                    lock (entries) changed = true;
                 }
             }
             reused = result != null;
@@ -134,12 +139,20 @@ namespace DevShield
             {
                 result = FileAnalyzer.Analyze(path, text, script, input, digest);
                 entry.Data = Encode(result, text);
-                if (entry.Data != null) changed = true;
             }
+            if (entry.Data != null && !entry.Confirmed)
+                lock (entries) Confirm(key, entry, reused);
+            return result;
+        }
+
+        private void Confirm(string key, Entry entry, bool reused)
+        {
             // Marcar a entrada no próprio dicionário, sem reter uma segunda chave por arquivo.
-            if (!entry.Confirmed && entry.Data != null && confirmed < MaxEntries &&
-                bytes + RecordHeader + entry.Data.Length <= MaxBytes - ProtectionOverhead)
+            Entry previous;
+            if (entries.TryGetValue(key, out previous) && previous.Confirmed) return;
+            if (confirmed < MaxEntries && bytes + RecordHeader + entry.Data.Length <= MaxBytes - ProtectionOverhead)
             {
+                if (!reused) changed = true;
                 bytes += RecordHeader + entry.Data.Length;
                 entry.Confirmed = true;
                 entries[key] = entry;
@@ -149,7 +162,6 @@ namespace DevShield
                     checkpoint *= 2;
                 }
             }
-            return result;
         }
 
         public void Finish()
@@ -205,7 +217,7 @@ namespace DevShield
         // O formato contém apenas campos necessários para remontar relatórios completos e sem alertas locais.
         private static byte[] Encode(FileReport report, string text)
         {
-            if (report.Warning.Length != 0 || report.Findings.Count != 0) return null;
+            if (report.Warning.Length != 0 || report.Findings.Count != 0 || report.AgentConfigurations.Count != 0) return null;
             using (var stream = new MemoryStream())
             using (var writer = new BinaryWriter(stream))
             {
@@ -223,6 +235,8 @@ namespace DevShield
                     writer.Write(package.Ecosystem);
                     writer.Write(package.Name);
                     writer.Write(package.Version);
+                    writer.Write(package.Deprecated);
+                    writer.Write(package.PublishedUtc.Ticks);
                 }
                 writer.Write(report.Ranges == null ? 0 : report.Ranges.Count);
                 if (report.Ranges != null)
@@ -275,7 +289,8 @@ namespace DevShield
                 if (report.Area != Protection.Credentials) report.Digest = digest;
                 for (int i = reader.ReadInt32(); i > 0; i--) report.Scripts.Add(reader.ReadString());
                 for (int i = reader.ReadInt32(); i > 0; i--)
-                    report.Packages.Add(new Package(reader.ReadString(), reader.ReadString(), reader.ReadString()));
+                    report.Packages.Add(new Package(reader.ReadString(), reader.ReadString(), reader.ReadString(),
+                        reader.ReadBoolean(), new DateTime(reader.ReadInt64(), DateTimeKind.Utc)));
                 for (int i = reader.ReadInt32(); i > 0; i--)
                     LockedDeclarations.Declare(report, reader.ReadString(), reader.ReadString(), reader.ReadBoolean());
                 int pins = reader.ReadInt32();

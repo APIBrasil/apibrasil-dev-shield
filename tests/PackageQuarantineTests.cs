@@ -20,6 +20,8 @@ namespace DevShield
             try
             {
                 OnlyExplicitMalware(root.FullName);
+                RefuseOtherSources(root.FullName);
+                RecheckAfterConfirmation(root.FullName);
                 IgnoreReferencesAndAliases(root.FullName);
                 RejectUnverifiedOwner(root.FullName);
                 PreserveChangedOrLinkedFiles(root.FullName);
@@ -30,6 +32,49 @@ namespace DevShield
                 RejectUnrestorablePath(root.FullName);
             }
             finally { root.Delete(true); }
+        }
+
+        private static void RecheckAfterConfirmation(string root)
+        {
+            string project = Path.Combine(root, "confirmation");
+            string path = Install(project);
+            var scan = Scan(project, Malware);
+            var alert = scan.Alerts.Single();
+            var vault = new PackageQuarantine(Path.Combine(root, "confirmation-data"));
+            Check.True(PackageQuarantine.Candidate(scan, alert, new[] { Path.Combine(path, "private") }) == null &&
+                PackageQuarantine.Candidate(scan, alert, new[] { path + "-other" }) == path,
+                "A exclusão de uma subpasta impede a quarentena, a de um pacote vizinho não interfere");
+            string digest = vault.Preview(scan, alert, CancellationToken.None);
+            string script = Path.Combine(path, "index.js");
+            File.AppendAllText(script, " changed");
+            var context = SynchronizationContext.Current;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+                Refused(() => vault.IsolateAsync(scan, alert, digest, () => true, CancellationToken.None).GetAwaiter().GetResult());
+                Check.Equal("example changed", File.ReadAllText(script), "Não mover uma árvore alterada após confirmação");
+                File.WriteAllText(script, "example");
+                Check.True(!vault.IsolateAsync(scan, alert, digest, () => false, CancellationToken.None).GetAwaiter().GetResult()
+                    && File.Exists(script) && vault.Entries().Length == 0, "Revalidar seleção após conferir a árvore");
+                Check.True(vault.IsolateAsync(scan, alert, digest, () => true, CancellationToken.None).GetAwaiter().GetResult(),
+                    "Aceitar o item confirmado com a árvore íntegra");
+                vault.Restore(vault.Entries().Single());
+                Check.Equal("example", File.ReadAllText(script), "Reutilizar a restauração após isolar pelo painel");
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(context); }
+        }
+
+        private static void RefuseOtherSources(string root)
+        {
+            string project = Path.Combine(root, "other-source");
+            string path = Install(project);
+            var scan = Scan(project, Malware);
+            var alias = new Alert(scan.Alerts.Single().RelativePath,
+                new Finding("Crítico", Malware, "Lista local", PackageKey), malwareId: Malware);
+            scan.Alerts.Add(alias);
+            var quarantine = new PackageQuarantine(Path.Combine(root, "data"));
+            Check.True(!quarantine.Isolate(scan, alias) && Directory.Exists(path),
+                "Um MAL sem a confirmação do OSV para a versão instalada não autoriza a quarentena");
         }
 
         private static ScanResult Scan(string folder, params string[] ids)

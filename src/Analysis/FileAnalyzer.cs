@@ -72,6 +72,8 @@ namespace DevShield
                 {
                     var area = input.Workspace.Value;
                     if (kind == Kind.Unsupported || area == Protection.Extensions) scan.Report.Area = area;
+                    if (scan.Report.Area != Protection.Credentials && digest == null) digest = Fingerprint(text);
+                    scan.CredentialEvidence = digest;
                     WorkspaceRules.Read(path, text, scan, area);
                     if (area == Protection.Extensions) kind = Kind.Unsupported;
                 }

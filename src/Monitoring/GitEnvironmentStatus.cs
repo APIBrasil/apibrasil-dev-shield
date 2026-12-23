@@ -8,7 +8,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DevShield
 {
-    internal enum GitEnvironmentStatus { Unknown, Tracked, TrackedUnprotected, Ignored, Unprotected }
+    internal enum GitEnvironmentStatus { Unknown, Excluded, Tracked, TrackedUnprotected, Ignored, Unprotected }
 
     internal static class GitEnvironment
     {
@@ -30,14 +30,18 @@ namespace DevShield
             return path.IndexOf("\\" + ScratchPrefix, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        public static GitEnvironmentStatus Check(string directory, CancellationToken token, string boundary = null)
+        public static GitEnvironmentStatus Check(string directory, CancellationToken token, string boundary = null,
+            ScanBudget budget = null)
         {
             token.ThrowIfCancellationRequested();
             try
             {
+                if (budget != null && budget.Excludes(directory)) return GitEnvironmentStatus.Excluded;
                 if (!FolderIndex.IsLocal(directory)) return GitEnvironmentStatus.Unknown;
                 string index;
-                string root = Project(new DirectoryInfo(directory), boundary, out index);
+                bool excluded;
+                string root = Project(new DirectoryInfo(directory), boundary, budget, out index, out excluded);
+                if (excluded) return GitEnvironmentStatus.Excluded;
                 if (root == null) return GitEnvironmentStatus.Unknown;
                 string programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
                 if (String.IsNullOrEmpty(programs)) return GitEnvironmentStatus.Unknown;
@@ -53,9 +57,10 @@ namespace DevShield
             }
         }
 
-        private static string Project(DirectoryInfo directory, string boundary, out string index)
+        private static string Project(DirectoryInfo directory, string boundary, ScanBudget budget, out string index, out bool excluded)
         {
             index = null;
+            excluded = false;
             string standalone = null;
             if (boundary != null) boundary = Path.GetFullPath(boundary).TrimEnd('\\') + "\\";
             for (var current = directory; current != null; current = current.Parent)
@@ -63,13 +68,20 @@ namespace DevShield
                 if (boundary != null && !(current.FullName.TrimEnd('\\') + "\\").StartsWith(boundary, StringComparison.OrdinalIgnoreCase))
                     break;
                 string ignore = Path.Combine(current.FullName, ".gitignore");
+                string metadata = Path.Combine(current.FullName, ".git");
+                // Uma regra local pode esconder um .env já rastreado. Não consultar o Git nem presumir
+                // que a ausência de acesso à pasta de metadados significa ausência de repositório.
+                if (budget != null && (budget.Excludes(metadata) || budget.Excludes(ignore)))
+                {
+                    excluded = true;
+                    return null;
+                }
                 if (Exists(ignore))
                 {
                     using (var input = LocalSource.Open(ignore))
                         if (input.Length > MaxIgnoreBytes) return null;
                     if (boundary != null || current == directory) standalone = current.FullName;
                 }
-                string metadata = Path.Combine(current.FullName, ".git");
                 if (!Exists(metadata)) continue;
                 // Não seguir arquivos gitdir, junções, submódulos ou metadados de worktrees compartilhadas.
                 if (!FolderIndex.IsLocal(metadata) || Exists(Path.Combine(metadata, "commondir")) ||

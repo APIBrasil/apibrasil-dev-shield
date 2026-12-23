@@ -8,11 +8,13 @@ namespace DevShield
     internal static class CredentialSignals
     {
         [Flags]
-        private enum Field { None = 0, Generic = 1, ApiBrasil = 2, Aws = 4, All = Generic | ApiBrasil | Aws }
+        private enum Field { None = 0, Generic = 1, ApiBrasil = 2, Aws = 4, Password = 8, All = Generic | ApiBrasil | Aws | Password }
 
         private const int MaxSpacing = 20;
         private static readonly Regex PrivateKey = FileScan.Pattern(
             @"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----");
+        private static readonly Regex PuttyKey = FileScan.Pattern(@"(?m)^PuTTY-User-Key-File-[123]:[ \t]*[\w-]+");
+        private static readonly Regex PuttyMaterial = FileScan.Pattern(@"(?m)^Private-Lines:[ \t]*[1-9]\d*");
         private const RegexOptions FromEnd = RegexOptions.RightToLeft | RegexOptions.Compiled;
         private static readonly Regex ApiBrasil = FileScan.Pattern(
             @"(?:\b|_)(?:apibrasil[_-]?(?:(?:device|bearer)[_-]?token|token|(?:api|secret)[_-]?key)|device[_-]?token)\G", FromEnd);
@@ -56,13 +58,22 @@ namespace DevShield
                 path.EndsWith(".pypirc", StringComparison.OrdinalIgnoreCase);
         }
 
-        public static void Read(string text, FileScan scan, bool configuration = false)
+        public static void Read(string text, FileScan scan, bool configuration = false, int line = 1)
         {
-            if (text.Contains("PRIVATE KEY-----") && PrivateKey.IsMatch(text))
-                Report(scan, "Possível chave privada no projeto");
-            if (JwtSignals.Contains(text)) Report(scan, "Possível JWT exposto no projeto");
+            if (text.Contains("PRIVATE KEY-----"))
+            {
+                var key = PrivateKey.Match(text);
+                if (key.Success) Report(scan, "Possível chave privada no projeto", text, key.Index, line);
+            }
+            if (text.Contains("PuTTY-User-Key-File-"))
+            {
+                var key = PuttyKey.Match(text);
+                if (key.Success && PuttyMaterial.IsMatch(text, key.Index + key.Length))
+                    Report(scan, "Possível chave privada no projeto", text, key.Index, line);
+            }
+            Report(scan, "Possível JWT exposto no projeto", text, JwtSignals.Position(text), line);
             foreach (var format in CredentialFormat.All)
-                if (format.Contains(text)) Report(scan, format.Title);
+                Report(scan, format.Title, text, format.Position(text), line);
 
             Field reported = Field.None;
             for (int i = 1; i < text.Length; i++)
@@ -77,12 +88,11 @@ namespace DevShield
                 string value = match.Groups["value"].Value;
                 if (Placeholder.IsMatch(value) || CredentialFormat.ReservedPrefix.IsMatch(value)) continue;
                 if (!LooksLikeSecret(value)) continue;
-                if (field == Field.ApiBrasil)
-                    Report(scan, "Possível token ou chave da APIBrasil no projeto");
-                else if (field == Field.Aws)
-                    Report(scan, "Possível chave secreta AWS no projeto");
-                else
-                    Report(scan, "Possível credencial gravada no projeto");
+                string title = field == Field.ApiBrasil ? "Possível token ou chave da APIBrasil no projeto" :
+                    field == Field.Aws ? "Possível chave secreta AWS no projeto" :
+                    field == Field.Password ? "Possível senha gravada no projeto" :
+                    "Possível credencial gravada no projeto";
+                Report(scan, title, text, match.Index, line, "média");
                 reported |= field;
                 if (reported == Field.All) break;
             }
@@ -91,7 +101,7 @@ namespace DevShield
         // Um arquivo de código pode conter linhas de configuração de serviços sem aspas.
         private static bool IsCodeAssignment(string text, int separator, Field field)
         {
-            if (field == Field.Generic) return true;
+            if (field == Field.Generic || field == Field.Password) return true;
             return text[separator] == '=' &&
                 (Declaration.IsMatch(text, separator) || TerminatedReference.IsMatch(text, separator));
         }
@@ -138,9 +148,11 @@ namespace DevShield
             if (key && Aws.IsMatch(text, end + 1)) return Field.Aws;
             if ((key || token) && HasPrefix(text, end, key ? "key" : "token") &&
                 ApiBrasil.IsMatch(text, end + 1)) return Field.ApiBrasil;
-            if ((reported & Field.Generic) != 0) return Field.None;
-            if ((key || token || c == 't' || c == 'T' || c == 'd' || c == 'D') &&
-                Generic.IsMatch(text, end + 1)) return Field.Generic;
+            bool password = c == 'd' || c == 'D';
+            Field type = password ? Field.Password : Field.Generic;
+            if ((reported & type) != 0) return Field.None;
+            if ((key || token || c == 't' || c == 'T' || password) &&
+                Generic.IsMatch(text, end + 1)) return type;
             return Field.None;
         }
 
@@ -150,12 +162,26 @@ namespace DevShield
             return index >= 0 && (text[index] == '_' || text[index] == '-' || Char.IsLetter(text[index]));
         }
 
-        private static void Report(FileScan scan, string title)
+        internal static int LineAt(string text, int position)
         {
-            if (scan.Report.Findings.Any(f => f.Title == title)) return;
+            int number = 1;
+            for (int i = 0; i < position; i++)
+                if (text[i] == '\n' || text[i] == '\r' && (i + 1 == position || text[i + 1] != '\n')) number++;
+            return number;
+        }
+
+        private static void Report(FileScan scan, string title, string text, int position, int line, string confidence = "alta")
+        {
+            if (position < 0) return;
+            foreach (var issue in scan.Report.Findings)
+                if (issue.Title == title) return;
+            line += LineAt(text, position) - 1;
+            // A regra agrupa repetições. Trocar até a segunda ocorrência deve invalidar o silêncio anterior.
+            if (scan.CredentialEvidence == null) scan.CredentialEvidence = FileAnalyzer.Fingerprint(text);
             scan.Report.Findings.Add(new Finding("Alto", title,
+                "Linha " + line + ". Confiança " + confidence + ". " +
                 "Confira o arquivo localmente. Remova credenciais do código e revogue as que foram expostas.",
-                "", Protection.Credentials));
+                "", Protection.Credentials, scan.CredentialEvidence));
         }
     }
 }

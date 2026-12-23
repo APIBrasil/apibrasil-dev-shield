@@ -20,6 +20,83 @@ namespace DevShield
             CheckPrivilegesAndOrigins();
             IgnoreRoutineBuilds();
             ReadWorkflowBeforeDependencies();
+            RespectJobOverrides();
+            LimitExplicitWritePermissions();
+            DeduplicateInheritedPermissions();
+            ReadDefaultPermissionsOnce();
+            MarkTruncatedPermissions();
+        }
+
+        private static string Jobs(int count)
+        {
+            return "jobs:\n" + String.Concat(Enumerable.Range(1, count).Select(i => "  job" + i + ": {}\n"));
+        }
+
+        private static void DeduplicateInheritedPermissions()
+        {
+            string yaml = "permissions:\n" + String.Concat(Enumerable.Repeat("  contents: write\n", 32)) +
+                "  packages: write\n" + Jobs(80) + "  none:\n    permissions: {}\n" +
+                "  publish:\n    permissions: { issues: write, issues: write }\n";
+            var report = FileAnalyzer.Analyze(Workflow, yaml);
+            Check.True(report.Findings.Count == 161 && report.Warning == "" &&
+                report.Findings.Count(f => f.Detail.Contains("contents")) == 80 &&
+                report.Findings.Count(f => f.Detail.Contains("issues")) == 1,
+                "Uma ocorrência por privilégio e por job, sem multiplicar declarações repetidas");
+        }
+
+        private static void ReadDefaultPermissionsOnce()
+        {
+            string yaml = "permissions:\n" + String.Concat(Enumerable.Repeat("  contents: read\n", 256)) + Jobs(256);
+            FileAnalyzer.Analyze(Workflow, yaml);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            var report = FileAnalyzer.Analyze(Workflow, yaml);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Check.True(report.Findings.Count == 0 && bytes < 2 * 1024 * 1024,
+                "Não reler o mapa de permissões padrão para cada job. Bytes " + bytes);
+        }
+
+        private static void MarkTruncatedPermissions()
+        {
+            const string defaults = "permissions: write-all\n";
+            var full = FileAnalyzer.Analyze(Workflow, defaults + Jobs(1024));
+            Check.True(full.Findings.Count == 1024 && full.Warning == "",
+                "A última permissão que cabe no relatório não torna a verificação parcial");
+            var partial = FileAnalyzer.Analyze(Workflow, defaults + Jobs(1025) + "  final:\n    steps:\n      - run: xmrig\n");
+            Check.True(partial.Findings.Count(f => f.Level == "Revisar") == 1024 && partial.Warning.Length > 0 &&
+                partial.Findings.Any(f => f.Level == "Alto" && f.Title.Contains("mineração")),
+                "Sinalizar truncamento das permissões e continuar as demais verificações do arquivo");
+        }
+
+        private static void RespectJobOverrides()
+        {
+            string defaults = "permissions: write-all\njobs:\n  test:\n    permissions: read-all\n" +
+                "  build:\n    permissions: {}\n";
+            Check.Equal(0, FileAnalyzer.Analyze(Workflow, defaults).Findings.Count,
+                "Uma permissão padrão substituída em todos os jobs não autoriza escrita");
+            var report = FileAnalyzer.Analyze(Workflow, defaults +
+                "  deploy:\n    runs-on: ubuntu-latest\n  publish:\n    permissions:\n      packages: write\n" +
+                "      contents: read\n  review:\n    permissions: { pull-requests: write, contents: read }\n");
+            Check.Equal(3, report.Findings.Count, "Um job herda a escrita, dois especificam os próprios recursos");
+            Check.True(report.Findings.Any(f => f.Detail.Contains("Linha 7.") && f.Detail.Contains("herda")) &&
+                report.Findings.Any(f => f.Detail.Contains("Linha 11.") && f.Detail.Contains("packages")) &&
+                report.Findings.Any(f => f.Detail.Contains("Linha 14.") && f.Detail.Contains("pull-requests")),
+                "Indicar a linha do job que herda permissões e os recursos que aceitam escrita");
+            Expect("permissions:\n  contents: write", "permiss", 2, "Revisar");
+            Check.Equal(0, FileAnalyzer.Analyze(Workflow, "env:\n  permissions: write-all\njobs:\n  test:\n" +
+                "    steps:\n      - run: |\n          permissions: write-all\n").Findings.Count,
+                "Não transformar variáveis ou texto de scripts em permissões");
+        }
+
+        private static void LimitExplicitWritePermissions()
+        {
+            string workflow = "jobs:\n  publish:\n    permissions: { 'id-token': 'write', packages: write, issues: read }\n" +
+                "  draft: { permissions: { contents: write } }\n  private:\n    permissions: read-all\n" +
+                "permissions:\n  security-events: write\n";
+            var report = FileAnalyzer.Analyze(Workflow, workflow);
+            foreach (var name in new[] { "id-token", "packages", "contents" })
+                Check.True(report.Findings.Any(f => f.Detail.Contains(name)), "Explicar a escrita em " + name);
+            Check.True(!report.Findings.Any(f => f.Detail.Contains("issues") || f.Detail.Contains("security-events")),
+                "Uma permissão específica substitui o conjunto padrão mesmo se declarado no fim do workflow");
         }
 
         private static void ReadWorkflowBeforeDependencies()

@@ -1,12 +1,14 @@
 # Política de privacidade do APIBrasil Dev Shield
 
-Atualizada em 22 de dezembro de 2026
+Atualizada em 23 de dezembro de 2026
 
 O APIBrasil Dev Shield analisa projetos no seu computador com Windows, sem exigir cadastro. O aplicativo não envia código, histórico, relatórios ou estatísticas de uso à APIBrasil.
 
 **A atualização das listas de ameaças começa ligada.** O Dev Shield baixa as listas públicas ausentes e as renova a cada 24 horas enquanto estiver aberto, inclusive na bandeja. Se você salvou uma chave válida do URLhaus, o programa também a usa para renovar essa lista. Para interromper os downloads automáticos, desmarque **Atualizar listas automaticamente a cada 24 horas** em **Fontes e ajustes** e clique em **Salvar**.
 
 **A consulta de pacotes ao OSV começa desligada.** Para manter nomes e versões em sigilo, deixe essa opção desligada no monitor e na varredura manual. Evite também abrir as páginas públicas desses pacotes.
+
+**A consulta de manutenção é independente e começa desligada.** Mesmo com o OSV ativo, o Dev Shield só consulta o npm ou o PyPI se você permitir em **Fontes e ajustes** e clicar em **Consultar manutenção** para o pacote escolhido. Desmarcar a opção e salvar impede novas consultas. Os comandos de terminal não usam esse serviço.
 
 ## O que o aplicativo lê
 
@@ -27,6 +29,8 @@ Em **Fontes e ajustes**, marque ou desmarque **Verificar CVEs com OSV, GitHub Ad
 | Ação | O que o serviço recebe |
 | --- | --- |
 | Consultar vulnerabilidades e malware | O OSV recebe o nome, a versão exata e o ecossistema de cada pacote consultado, **inclusive privado**. No reparo de dependências, recebe também a versão proposta. |
+| Consultar manutenção em Investigar | O npm ou o PyPI recebe o nome do pacote, inclusive privado. O aplicativo confere a versão localmente e reutiliza os dados por até 24 horas. Uma nova consulta exige outro clique. |
+| Isolar pelo painel | Após sua confirmação, o OSV recebe os dados do pacote para verificar se o mesmo alerta de malware ainda se aplica. |
 | Detalhar avisos com o OSV ativo | O OSV e o GitHub recebem identificadores públicos de avisos. O aplicativo baixa do GitHub o catálogo CISA KEV e compara as vulnerabilidades no computador. |
 | Baixar listas públicas | Na renovação automática ou no download manual, o aplicativo solicita as listas ao Phishunt, TweetFeed, Phishing.Database e GitHub, que hospeda as listas da Datadog. |
 | Clicar em Atualizar na edição do GitHub | O GitHub recebe uma consulta à última release pública e, se houver uma versão nova, pedidos do manifesto e do EXE ou MSI. O aplicativo verifica os arquivos localmente. A edição da Microsoft Store usa o canal da loja. |
@@ -42,6 +46,8 @@ As consultas e os downloads usam HTTPS. Cada serviço pode ver o endereço IP da
 O aplicativo usa a pasta `%LOCALAPPDATA%\APIBrasil\DevShieldData` da sua conta do Windows. Na instalação pela Microsoft Store, o Windows pode [redirecionar arquivos para a área do aplicativo](https://learn.microsoft.com/pt-br/windows/msix/desktop/desktop-to-uwp-behind-the-scenes).
 
 - Em **Logs ao vivo**, consulte até 2.000 eventos recentes em memória. A lista se esvazia ao clicar em **Limpar logs**, trocar de pasta ou sair. O histórico e as exportações permanecem.
+- **Filtros → Alertas ignorados** mostra as justificativas salvas para a pasta e permite reativar cada ocorrência. O Windows protege os arquivos `*.decisions` para sua conta. Eles são independentes do histórico. Não inclua segredos nas justificativas.
+- O cache de manutenção em `maintenance` protege as datas e os identificadores usados na comparação com o registro anterior. Para descartá-lo, encerre o Dev Shield e remova essa subpasta da pasta de dados.
 - Em **Histórico**, consulte horários, caminhos, pacotes, alertas e eventos do monitor e do comando `--check`. O aplicativo descarta os registros mais antigos ao ultrapassar 1.000 registros ou 128 MiB de dados compactados e protegidos. **Apagar histórico** remove os registros de todas as pastas e o painel salvo. Verificações em andamento podem gravar novos registros ao terminar.
 - Em **Fontes e ajustes**, selecione **URLhaus**, apague o conteúdo do campo **Auth-Key do URLhaus** e clique em **Salvar** para remover a chave salva.
 - Em **Escanear**, a geração de PDF vem marcada. O aplicativo grava o arquivo em `Relatorios` na pasta de dados.
@@ -49,7 +55,7 @@ O aplicativo usa a pasta `%LOCALAPPDATA%\APIBrasil\DevShieldData` da sua conta d
 
 O aplicativo salva preferências para retomar o monitoramento e usa um cache para reaproveitar análises e avisos. A proteção de dados da conta do Windows cobre a chave salva, os caminhos e detalhes do histórico, os caches e os registros de restauração.
 
-O caminho nas preferências, os horários e contagens do histórico, as listas e os relatórios ficam sem essa proteção. Revise os relatórios antes de compartilhá-los. Eles podem revelar caminhos, nomes de projetos, pacotes privados e alertas. Para excluí-los, apague cada arquivo onde o salvou.
+Os caminhos da pasta monitorada e das exclusões nas preferências, os horários e contagens do histórico, as listas e os relatórios ficam sem essa proteção. Revise os relatórios antes de compartilhá-los. Eles podem revelar caminhos, nomes de projetos, pacotes privados e alertas. Para excluí-los, apague cada arquivo onde o salvou.
 
 ## Quarentena e desinstalação
 

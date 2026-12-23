@@ -79,6 +79,36 @@ O monitor verifica novamente os caminhos e o conteúdo dos arquivos. Na mesma co
 
 Use **Cobertura por área** para consultar todas as áreas de proteção. Clique em uma delas para investigar os alertas. Um arquivo pode participar de várias verificações. As contagens de cada área não devem ser somadas para calcular o total de arquivos. O filtro de nível altera a lista sem mudar os totais da pasta.
 
+### Buscar, agrupar e comparar
+
+Na área aberta, **Ctrl+F** pesquisa projeto, arquivo, motivo, pacote, versão e CVE. Para buscar em todas as áreas, abra a **Visão geral**. O nível de gravidade e o filtro de CVEs podem ser combinados com a busca e com **Filtros → Origem**. O painel distingue projeto, cache, biblioteca, teste e exemplo pelo caminho. Uma ocorrência no cache mantém a gravidade original.
+
+Em **Filtros**, agrupe os resultados por projeto ou por vulnerabilidade e pacote. Selecione um grupo para ver a contagem e abrir as ocorrências. Use **Sair do grupo** antes de escolher outro agrupamento. O painel usa o manifesto ou repositório mais próximo que identificou. Quando falta essa informação, usa a primeira pasta do caminho ou a raiz monitorada.
+
+**Comparar verificações** mostra alertas novos, persistentes e ausentes, inclusive os que você ocultou. **Somente novos** filtra a lista da área. A comparação depende de uma leitura completa anterior da mesma pasta, com a mesma compilação, fontes, política e exclusões. Fica indisponível nas prévias, nas leituras incompletas, quando há versões sem resolução ou quando faltam respostas das fontes. Uma ausência indica apenas que o alerta deixou de aparecer.
+
+### Investigar uma ocorrência ou um pacote
+
+Clique em **Investigar** ou pressione **Ctrl+I** para conferir origem, evidência, risco e orientação. Selecione **Escolher pacote** para examinar outra dependência, inclusive quando a leitura não gerou alertas. **Reparar** pede confirmação antes de alterar uma declaração compatível ou o arquivo `.gitignore`. Para um pacote npm instalado com alerta de malware, **Isolar pacote** exige sua confirmação, nova consulta ao OSV e conferência do conteúdo antes de movê-lo.
+
+A manutenção usa primeiro dados locais ou de consultas anteriores. Para consultar um registro público, marque **Permitir consultas de manutenção no npm e no PyPI** em **Fontes e ajustes** e salve. Em **Investigar**, confira a seleção e clique em **Consultar manutenção**. O registro recebe o nome do pacote, inclusive se for privado. O Dev Shield verifica a versão no computador. A permissão é separada da consulta ao OSV e da renovação das listas.
+
+A resposta vale por 24 horas. Depois disso, o Dev Shield aguarda outro clique. Se o registro falhar, confira a data dos dados anteriores. O aplicativo informa versões obsoletas ou retiradas quando o registro oferece esses dados. Dois anos sem publicação ou uma mudança de todos os mantenedores entre duas consultas válidas merecem revisão. Nenhum desses sinais comprova abandono ou comprometimento.
+
+### Limpar alertas do painel
+
+Clique em **Limpar**, ao lado de **Ver detalhes**, para retirar do painel todos os alertas da área aberta, inclusive os que ficaram fora do filtro. Na **Visão geral**, o botão limpa todas as áreas. Se um alerta aparece em **Git** e **Credenciais**, ele sai das duas listas.
+
+O Dev Shield atualiza os contadores e preserva os arquivos, os logs e o histórico. Use **Desfazer limpeza** ou **Ctrl+Z** fora do campo de busca para restaurar a última limpeza da leitura atual. Ao trocar de pasta ou iniciar outra leitura, o desfazer expira. Os problemas que persistirem voltarão na próxima verificação.
+
+Para silenciar uma ocorrência entre leituras, clique com o botão direito em **Ignorar** ou **Falso positivo** e informe o motivo. O Windows protege a justificativa para sua conta. Em **Filtros → Alertas ignorados**, consulte e reative as decisões daquela pasta. Mudanças na gravidade ou evidência podem reativar o alerta automaticamente, inclusive uma edição em outra parte do arquivo. A decisão vale para o painel e a bandeja. O histórico, os relatórios e os códigos de saída do terminal preservam os achados.
+
+### Desempenho e cobertura
+
+Em **Fontes e ajustes → Desempenho e exclusões**, ajuste de 1 a 8 leituras simultâneas e indique pastas a ignorar. Clique em **Aplicar** e depois em **Salvar**. O monitor e a varredura manual compartilham os recursos e respeitam as exclusões. Os comandos de terminal continuam verificando o destino solicitado.
+
+O **Modo econômico** reduz a concorrência e faz pausas ao atingir as metas de CPU e memória. O processo pode ultrapassá-las temporariamente. A duração e a velocidade aparecem durante a leitura. A estimativa usa uma leitura completa comparável da mesma sessão e pode variar com as mudanças na pasta. O rodapé distingue a espera pela rede. Abra **Cobertura** para conferir falhas, fontes e pastas excluídas.
+
 ### Localizar um arquivo
 
 Selecione uma linha de **Alertas da pasta** ou de uma área de proteção. Use **Ver detalhes** para ler e copiar o alerta completo. Para localizar o arquivo, clique em **Mostrar no Explorador** ao lado do caminho ou no menu do botão direito.
@@ -89,7 +119,7 @@ O Explorador seleciona o arquivo sem executar o conteúdo. Se ele tiver sido rem
 | --- | --- |
 | **Ctrl+Shift+E** | Mostra o arquivo no Explorador do Windows. |
 | **Enter** | Abre os detalhes do alerta e o caminho relativo completo. |
-| **Esc** | Limpa os filtros de nível e de CVEs da área atual. Se a cobertura estiver aberta, volta aos alertas. |
+| **Esc** | Limpa a busca ou os filtros da área atual. Se a cobertura estiver aberta, volta aos alertas. |
 | **Ctrl+C** | Copia o alerta e o caminho. |
 | **Ctrl+Enter** | Abre a página do pacote no registro público, quando disponível. |
 | **Ctrl+Shift+C** | Copia o endereço da página do pacote. |
@@ -138,11 +168,11 @@ O Dev Shield constrói o endereço no registro público. Ao abrir a página, seu
 | Dependências | Versões, CVEs, URLs, scripts de instalação e plugins. O Node.js inclui `package.json` em `node_modules`, os locks do npm, Yarn, pnpm e Bun textual. O Python inclui requisitos, metadados instalados, `.pth`, `.start`, Poetry e uv. Há suporte a Composer, NuGet, Go e Cargo. |
 | Nomes parecidos | Possíveis erros de grafia em relação a uma lista pequena de pacotes populares. Uma semelhança não comprova abuso. |
 | Scripts externos | Referências literais em comandos npm e Composer, como `node ./setup.js`. Examina JS, PHP, Python, PowerShell, shell e arquivos de lote dentro do pacote. Não interpreta comandos construídos dinamicamente nem segue a cadeia de imports. |
-| Credenciais | Em código e configurações selecionados, procura JWTs, chaves privadas e formatos de credenciais de serviços. Os alertas omitem os valores. O monitor não abre arquivos cujo nome começa com `.env`. |
-| Agentes de IA e MCP | Instruções em `AGENTS.md`, `CLAUDE.md`, skills, regras do Cursor, tarefas automáticas, hooks e configurações de servidores MCP. |
+| Credenciais | Mostra tipo, confiança e linha quando disponível, sem revelar o valor. Avalia datas de certificados públicos legíveis, com aviso a até 30 dias do vencimento. Identifica possíveis contêineres `.pfx` e `.p12` pela extensão, sem importar chaves nem validar a cadeia. O monitor não abre arquivos cujo nome começa com `.env`. |
+| Agentes de IA e MCP | Instruções de projeto, tarefas, hooks e servidores MCP. Compara comandos, origens, permissões e execução automática dos servidores e tarefas presentes em duas leituras da pasta. |
 | Git | Workflows do GitHub Actions, regras do `.gitignore` para `.env`, hooks e configurações locais. A referência aprovada também permite conferir mudanças em `.git/config`. |
 | Extensões VS Code | Recomendações, ativação na inicialização e scripts suspeitos nos manifestos. A leitura adicional de `%USERPROFILE%\.vscode\extensions` fica desligada até ser solicitada em **Fontes e ajustes**. Não examina todo o código das extensões. |
-| Docker | Indícios de privilégios, exposição de portas, acesso ao host e cópia de arquivos sensíveis no Dockerfile e no Compose. |
+| Docker | Indícios de privilégios, acesso ao host e cópia de arquivos sensíveis. No Compose, relaciona as portas à imagem e ao serviço, distingue publicações locais e amplas e sinaliza configurações indeterminadas. Não testa conexões nem expande todas as variáveis ou aliases. |
 
 O monitor examina o conteúdo sem executar o projeto ou navegar até as URLs encontradas. As verificações são parciais e podem gerar falsos positivos. Os leitores de dependências reconhecem formatos específicos e não substituem a resolução do gerenciador. Os avisos de download com execução, decodificação com execução dinâmica ou possível envio de credenciais exigem revisão.
 
@@ -240,7 +270,7 @@ A análise estática não executa etapas nem expande todas as expressões ou for
 ### Reparar a regra do .env
 
 1. Selecione o alerta de arquivo `.env` sem proteção e clique em **Reparar .gitignore**.
-2. O Dev Shield cria ou complementa o `.gitignore` da mesma pasta com a regra `/.env`. Preserva as linhas anteriores e confere a pasta novamente. Aceita arquivos UTF-8 de até 1 MiB e recusa links ou destinos ambíguos.
+2. Confira a mudança e confirme. O Dev Shield cria ou complementa o `.gitignore` da mesma pasta com a regra `/.env`. Preserva as linhas anteriores e confere a pasta novamente. Aceita arquivos UTF-8 de até 1 MiB e recusa links ou destinos ambíguos.
 3. Se o arquivo já estiver no índice, o alerta continua. O botão não muda o índice, os commits nem o conteúdo do `.env`. Revise o rastreamento antes de publicar e substitua as credenciais que tenham sido expostas. A [documentação do Git](https://git-scm.com/docs/gitignore) explica o efeito das regras em arquivos rastreados.
 
 A verificação usa somente o nome exato `.env` e as regras do projeto. Com o Git for Windows disponível em `Program Files\Git\cmd`, consulta o índice local de até 64 MiB e as regras compartilhadas. Regras pessoais e `.git/info/exclude` não protegem os demais colaboradores. Se o índice não puder ser consultado, o monitor reconhece formas comuns de exclusão e sinaliza dúvidas para revisão. Monitore a raiz do repositório ou uma pasta que a contenha para incluir as regras herdadas.
@@ -253,7 +283,7 @@ As referências já aprovadas e as políticas de pacotes já configuradas contin
 
 O Windows pode entregar o evento depois da execução de um script. A ausência de alertas não comprova que o projeto é seguro.
 
-O Dev Shield acompanha uma raiz local por vez. Refaz a leitura ao retomar, após perda de eventos e a cada 15 minutos. Ignora links simbólicos, junções, caches do Python e a maior parte do controle de versão. Lê até 8 MiB por texto, 60 mil arquivos relevantes e 350 mil diretórios. As regras de código e configurações de projeto cobrem até 1 milhão de caracteres por arquivo. A lista exibe até 2 mil alertas por filtro. Use uma pasta menor se atingir os limites. Ambientes globais e ambientes virtuais fora da raiz ficam de fora.
+O Dev Shield acompanha uma raiz local por vez. Refaz a leitura ao retomar, após perda de eventos e a cada 15 minutos. Ignora links simbólicos, junções, caches do Python e a maior parte do controle de versão. Lê até 8 MiB por texto, 60 mil arquivos relevantes e 350 mil diretórios. As regras de código e configurações de projeto cobrem até 1 milhão de caracteres por arquivo. A lista dá acesso a todos os alertas da leitura. Use uma pasta menor se atingir os limites de cobertura. Ambientes globais e ambientes virtuais fora da raiz ficam de fora.
 
 ## Testar sem baixar malware
 

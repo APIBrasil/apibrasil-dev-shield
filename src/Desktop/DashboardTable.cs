@@ -7,8 +7,11 @@ namespace DevShield
 {
     internal sealed partial class Dashboard
     {
-        private const int MaxRows = 2000;
         private bool bindingAlerts;
+        private HashSet<string> clearedKeys, undoKeys;
+        private bool CanUndo { get { return undoKeys != null && undoKeys.Count > 0; } }
+        internal Predicate<Alert> Ignored { get; set; }
+        private List<Alert> panelAlerts;
         private readonly List<Alert> visibleAlerts = new List<Alert>();
         private bool hasPackages;
         // O Windows consulta a mesma linha mais de uma vez, inclusive para desenhar cada coluna.
@@ -17,6 +20,53 @@ namespace DevShield
         private ListViewItem SelectedRow
         {
             get { return Rows.SelectedIndices.Count == 0 ? null : Rows.Items[Rows.SelectedIndices[0]]; }
+        }
+
+        private void SetPanelAlerts(List<Alert> alerts)
+        {
+            if (alerts != null && (clearedKeys != null || Ignored != null))
+                alerts = alerts.FindAll(a => (clearedKeys == null || !clearedKeys.Contains(a.Identity)) &&
+                    (Ignored == null || !Ignored(a)));
+            panelAlerts = alerts;
+            Areas.UpdateCounts(alerts);
+            Overview.LoadResult(current, alerts);
+        }
+
+        private void ResetCleared()
+        {
+            clearedKeys = undoKeys = null;
+        }
+
+        internal void RefreshDecisions()
+        {
+            if (current == null) return;
+            SetPanelAlerts(current.Alerts);
+            RefreshRows();
+        }
+
+        private void UndoClear()
+        {
+            if (!CanUndo || current == null) return;
+            clearedKeys.ExceptWith(undoKeys);
+            undoKeys = null;
+            if (clearedKeys.Count == 0) clearedKeys = null;
+            SetPanelAlerts(current.Alerts);
+            ClearFilters();
+        }
+
+        private void ClearArea()
+        {
+            var area = Areas.Active;
+            if (current == null || ShowingCoverage || Areas.CountFor(area) == 0) return;
+            // Guardar somente as ocorrências da limpeza permite integrar novas CVEs da mesma leitura.
+            undoKeys = new HashSet<string>();
+            foreach (var alert in panelAlerts)
+                if (AreaMenu.Includes(area, alert)) undoKeys.Add(alert.Identity);
+            if (clearedKeys == null) clearedKeys = new HashSet<string>();
+            clearedKeys.UnionWith(undoKeys);
+            SetPanelAlerts(current.Alerts);
+            ClearFilters();
+            Areas.Focus();
         }
 
         private void ClearAlertRows()
@@ -58,12 +108,12 @@ namespace DevShield
             try
             {
                 ClearAlertRows();
-                foreach (var alert in current.Alerts)
+                foreach (var alert in panelAlerts)
                 {
                     if (!AreaMenu.Includes(area, alert) || (onlyCves && !alert.IsCve)) continue;
                     if (level != null && alert.Issue.Level != level) continue;
+                    if (browser.Active && !browser.Matches(current, alert)) continue;
                     total++;
-                    if (total > MaxRows) continue;
                     visibleAlerts.Add(alert);
                     if (!String.IsNullOrEmpty(alert.Issue.Package)) packages = true;
                 }
@@ -116,7 +166,7 @@ namespace DevShield
             var row = new ListViewItem(new[] { issue.Level, issue.Title,
                 String.IsNullOrEmpty(issue.Package) ? "—" : issue.Package, alert.RelativePath });
             row.Tag = alert;
-            row.ToolTipText = issue.Title + "\n" + issue.Detail + "\n" + alert.RelativePath;
+            row.ToolTipText = AlertBrowser.Origin(alert.RelativePath) + " · " + issue.Title + "\n" + issue.Detail + "\n" + alert.RelativePath;
             row.UseItemStyleForSubItems = false;
             foreach (ListViewItem.ListViewSubItem cell in row.SubItems) cell.ForeColor = Theme.Ink;
             AttachPackageLink(row, issue.Package);

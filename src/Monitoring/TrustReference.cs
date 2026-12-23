@@ -70,7 +70,7 @@ namespace DevShield
             return saved;
         }
 
-        public void Compare(ScanResult scan)
+        public void Compare(ScanResult scan, ScanBudget budget = null)
         {
             if (!File.Exists(Path)) return;
             Dictionary<string,string> approved;
@@ -89,6 +89,7 @@ namespace DevShield
             scan.TrustStatus = approved.Count.ToString("N0") + " arquivos na referência aprovada";
             foreach (string path in approved.Keys.Union(scan.Fingerprints.Keys, StringComparer.OrdinalIgnoreCase))
             {
+                if (budget != null && budget.Excludes(System.IO.Path.Combine(scan.Root, path))) continue;
                 string before, after;
                 approved.TryGetValue(path, out before);
                 scan.Fingerprints.TryGetValue(path, out after);

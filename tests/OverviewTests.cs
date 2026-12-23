@@ -151,7 +151,7 @@ namespace DevShield
                 var scan = new ScanResult { Packages = new Package[0] };
                 scan.Coverage[Protection.Git] = 1;
                 scan.Alerts.Add(new Alert("package.json", new Finding("Alto", "Aviso", "", "")));
-                areas.UpdateCounts(scan);
+                areas.UpdateCounts(scan.Alerts);
                 coverage.UpdateData(scan);
                 var entries = coverage.Controls.OfType<Button>().OrderBy(b => b.TabIndex).ToArray();
                 var git = entries.Single(b => b.AccessibleName.StartsWith("Git,"));

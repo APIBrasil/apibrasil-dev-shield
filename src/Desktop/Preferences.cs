@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace DevShield
@@ -10,7 +11,8 @@ namespace DevShield
     internal sealed class Preferences : Form
     {
         private const string PrivacyPolicy = "https://github.com/APIBrasil/apibrasil-dev-shield/blob/stable/docs/privacidade.md";
-        private readonly CheckBox startup, osv, extensions, autoUpdateLists;
+        private readonly CheckBox startup, osv, extensions, autoUpdateLists, maintenance;
+        private readonly Settings scanOptions;
         private readonly TextBox key;
         private readonly Label note, keyLabel, description;
         private readonly RadioButton[] choices = new RadioButton[FeedCatalog.All.Length];
@@ -23,12 +25,14 @@ namespace DevShield
         public bool WatchExtensions { get { return extensions.Checked; } }
         public bool AutoUpdateLists { get { return autoUpdateLists.Checked; } }
         public bool Osv { get { return osv.Checked; } }
+        public bool PackageMaintenance { get { return maintenance.Checked; } }
         public string AuthKey { get { return key.Text.Trim(); } }
         public event Func<bool> Saving;
 
         public Preferences(FeedUpdater updater, Settings original, bool autoStart, WindowsPackage package = null)
         {
             this.updater = updater;
+            scanOptions = original.Copy();
             SuspendLayout();
             var body = new DialogBody(this, "Fontes e ajustes", "\uE713", 888, columns: 2);
             Control first;
@@ -48,8 +52,22 @@ namespace DevShield
             osv.AccessibleDescription = "O OSV recebe nome, versão e ecossistema, inclusive de pacotes privados. " +
                 "O GitHub recebe IDs públicos e fornece a lista da CISA.";
             body.Paragraph(osv.AccessibleDescription, 0, 32);
+            maintenance = Toggle(body, "Permitir consultas de manutenção no npm e no PyPI", original.PackageMaintenance);
+            maintenance.AccessibleDescription = "Ao clicar em Consultar manutenção em Investigar, você pode enviar " +
+                "nome e versão, inclusive de pacotes privados. A resposta vale por 24 horas.";
+            body.Paragraph(maintenance.AccessibleDescription, 0, 32);
             Link(body, "Política de privacidade", PrivacyPolicy,
                 "Não foi possível abrir a política. Confira o navegador padrão e tente de novo.", 32);
+            var configure = Theme.ButtonAt(body.Actions(), "Desempenho e exclusões", 0, 0, 264, glyph: "\uE9D9");
+            var summary = body.Paragraph(ScanSummary());
+            configure.Click += (s,e) => {
+                using (var dialog = new ScanPreferences(scanOptions))
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    dialog.ApplyTo(scanOptions);
+                    summary.Text = ScanSummary();
+                }
+            };
             body.Section("Listas de URLs e pacotes", true);
             autoUpdateLists = Toggle(body, "Atualizar listas automaticamente a cada 24 horas", original.AutoUpdateLists);
             autoUpdateLists.AccessibleDescription = "Baixa as cinco listas públicas e, com a chave salva, a do URLhaus. " +
@@ -92,6 +110,27 @@ namespace DevShield
             choices[Math.Max(0, last)].Checked = true;
             ActiveControl = first;
             ResumeLayout(true);
+        }
+
+        private string ScanSummary()
+        {
+            int count = scanOptions.ExcludedFolders.Length;
+            return (scanOptions.Parallelism == 1 ? "1 leitor" : scanOptions.Parallelism + " leitores") +
+                (scanOptions.EconomyMode ? " · Modo econômico" : "") + " · " +
+                (count == 0 ? "Nenhuma pasta ignorada" : count == 1 ? "1 pasta ignorada" : count + " pastas ignoradas");
+        }
+
+        public bool ApplyScanOptions(Settings target)
+        {
+            bool changed = target.Parallelism != scanOptions.Parallelism || target.EconomyMode != scanOptions.EconomyMode ||
+                target.CpuPercent != scanOptions.CpuPercent || target.MemoryMiB != scanOptions.MemoryMiB ||
+                !target.ExcludedFolders.SequenceEqual(scanOptions.ExcludedFolders, StringComparer.OrdinalIgnoreCase);
+            target.Parallelism = scanOptions.Parallelism;
+            target.EconomyMode = scanOptions.EconomyMode;
+            target.CpuPercent = scanOptions.CpuPercent;
+            target.MemoryMiB = scanOptions.MemoryMiB;
+            target.ExcludedFolders = scanOptions.ExcludedFolders;
+            return changed;
         }
 
         private LinkLabel Link(DialogBody body, string caption, string url, string failure, int indent)

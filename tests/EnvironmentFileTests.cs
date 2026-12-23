@@ -43,6 +43,17 @@ namespace DevShield
                     Check.True(repair.Text == "Reparar .gitignore" && repair.Visible && repair.Enabled,
                         "Oferecer reparo para o arquivo selecionado");
                     DesktopTests.Capture(monitor.View, "git-repair");
+                    string question = "";
+                    monitor.ConfirmRepair = prompt => { question = prompt; return false; };
+                    repair.PerformClick();
+                    Check.True(question.Contains("/.env") && question.Contains(@"app\.gitignore") &&
+                        !question.Contains("private_marker") && File.ReadAllText(rules) == "# projeto\n.env*\n!.env",
+                        "Mostrar a regra e o destino sem alterar o arquivo ao cancelar");
+                    monitor.ConfirmRepair = prompt => { File.WriteAllText(rules, "# substituído\n"); return true; };
+                    repair.PerformClick();
+                    Check.Equal("# substituído\n", File.ReadAllText(rules), "Recusar troca do .gitignore durante a confirmação");
+                    File.WriteAllText(rules, "# projeto\n.env*\n!.env");
+                    monitor.ConfirmRepair = prompt => true;
                     repair.PerformClick();
                     Wait(monitor);
                     Check.Equal("# projeto\n.env*\n!.env\n/.env\n", File.ReadAllText(rules), "Preservar regras e final de linha");

@@ -13,6 +13,8 @@ namespace DevShield
             try
             {
                 string folder = root.CreateSubdirectory("repo com espaços").FullName;
+                ExcludedMetadata(root.CreateSubdirectory("skip-git"));
+                UnavailableEnvironmentFolder(root.CreateSubdirectory("lost-env"));
                 try
                 {
                     GitEnvironment.Check(folder, new CancellationToken(true));
@@ -34,6 +36,49 @@ namespace DevShield
                 CheckIndirectRepository(root);
             }
             finally { root.Delete(true); }
+        }
+
+        private static void UnavailableEnvironmentFolder(DirectoryInfo project)
+        {
+            string parent = project.CreateSubdirectory("app").FullName;
+            string env = Path.Combine(parent, ".env");
+            File.WriteAllText(env, "");
+            var worker = new Inspection(new Settings { Folder = project.FullName }, new SettingsStore(project.Parent.FullName), null);
+            var first = worker.Run(null, CancellationToken.None).Result;
+            Check.True(first.Incomplete == 0 && first.Alerts.Count == 1, "Acompanhar o risco do .env sem ler conteúdo");
+            File.Delete(env);
+            Directory.Delete(parent);
+            var changed = worker.Run(new[] { env }, CancellationToken.None).Result;
+            Check.True(changed.Incomplete > 0, "Não resolver o alerta do .env sem acesso à pasta");
+            Directory.CreateDirectory(parent);
+            var recovered = worker.Run(new[] { env }, CancellationToken.None).Result;
+            Check.True(recovered.Incomplete == 0 && recovered.Alerts.Count == 0, "Aceitar a ausência apenas após nova verificação");
+        }
+
+        private static void ExcludedMetadata(DirectoryInfo project)
+        {
+            string metadata = project.CreateSubdirectory(".git").FullName;
+            string env = Path.Combine(project.FullName, ".env");
+            string rules = Path.Combine(project.FullName, ".gitignore");
+            File.WriteAllText(Path.Combine(metadata, "HEAD"), "ref: refs/heads/main\n");
+            File.WriteAllText(env, "");
+            File.WriteAllText(rules, ".env\n");
+            var options = new Settings { Folder = project.FullName, ExcludedFolders = new[] { metadata } };
+            var worker = new Inspection(options, new SettingsStore(project.Parent.FullName), null);
+            using (File.Open(env, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var first = worker.Run(null, CancellationToken.None).Result;
+                Check.True(first.Alerts.Exists(a => a.Issue.Area == Protection.Git && a.Issue.Level == "Revisar" &&
+                    a.Issue.Detail.Contains("ignorada") && !a.CanRepairIgnore),
+                    "Não confirmar proteção nem oferecer reparo quando os metadados do Git estão fora do escopo");
+                File.WriteAllText(rules, "!.env\n");
+                var changed = worker.Run(new[] { rules }, CancellationToken.None).Result;
+                Check.True(changed.Alerts.Count == 1 && changed.Alerts[0].Identity == first.Alerts[0].Identity,
+                    "A mudança da regra não autoriza consultar o repositório ignorado");
+                worker.RunBatches(CancellationToken.None, item => Check.True(item.Result.Alerts.Count == 1 &&
+                    item.Result.Alerts[0].Identity == first.Alerts[0].Identity,
+                    "Os lotes manuais também precisam manter o rastreamento desconhecido"));
+            }
         }
 
         private static GitEnvironmentStatus Inspect(string directory)

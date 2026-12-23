@@ -15,14 +15,23 @@ namespace DevShield
             public DrivePicker() : base("Unidade de disco") { }
         }
 
-        private readonly Settings settings;
+        private Settings settings;
         private readonly PackageQuarantine vault;
         private readonly Func<Settings, ManualScan> createScan;
         private readonly Panel options;
         private readonly ScanResultsPanel results;
         private readonly Button browse, close, manage, openPdf;
         private readonly Label allDrives, policy, status, guidance;
-        private const string TargetHint = "A varredura lê arquivos de projeto compatíveis e mantém a pasta monitorada.";
+        private string TargetHint
+        {
+            get
+            {
+                int count = settings.ExcludedFolders.Length;
+                return count == 0 ? "A varredura lê arquivos de projeto compatíveis e mantém a pasta monitorada." :
+                    (count == 1 ? "1 pasta ignorada" : count + " pastas ignoradas") +
+                    ". Confira em Fontes e ajustes > Desempenho e exclusões.";
+            }
+        }
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 250 };
         private CancellationTokenSource pending;
         private ManualScan scan;
@@ -38,6 +47,13 @@ namespace DevShield
         internal ManualScanResult Result { get; private set; }
         internal bool Scanning { get { return pending != null; } }
         internal event Action<ManualScanResult> BackgroundCompleted;
+
+        internal void UpdateSettings(Settings updated)
+        {
+            if (settings.Osv != updated.Osv) Osv.Checked = updated.Osv;
+            settings = updated.Copy();
+            if (!Scanning) guidance.Text = TargetHint;
+        }
 
         internal ScanDialog(Settings original, SettingsStore store, Func<Settings, ManualScan> createScan)
         {

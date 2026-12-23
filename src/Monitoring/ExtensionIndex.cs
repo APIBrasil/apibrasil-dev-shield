@@ -14,21 +14,25 @@ namespace DevShield
         private readonly List<Alert> alerts = new List<Alert>();
         public readonly List<ActivityEntry> Files = new List<ActivityEntry>();
         private int incomplete, count;
+        private bool excluded;
 
-        public void Load(string projectRoot, CancellationToken token)
+        public void Load(string projectRoot, CancellationToken token, Settings settings = null)
         {
             alerts.Clear();
             Files.Clear();
             incomplete = count = 0;
-            if (DirectoryPath.StartsWith(projectRoot, StringComparison.OrdinalIgnoreCase)) return;
+            var budget = new ScanBudget(settings);
+            excluded = budget.Excludes(DirectoryPath);
+            if (excluded || DirectoryPath.StartsWith(projectRoot, StringComparison.OrdinalIgnoreCase)) return;
             if (!FolderIndex.IsLocal(DirectoryPath)) { incomplete++; return; }
             try
             {
-                var index = new FolderIndex(DirectoryPath);
+                var index = new FolderIndex(DirectoryPath, settings: settings);
                 int visited = 0;
                 foreach (var directory in new DirectoryInfo(DirectoryPath).EnumerateDirectories())
                 {
                     token.ThrowIfCancellationRequested();
+                    if (budget.Excludes(directory.FullName)) continue;
                     if (++visited > Limit) { incomplete++; break; }
                     if ((directory.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                     string path = Path.Combine(directory.FullName, "package.json");
@@ -40,7 +44,8 @@ namespace DevShield
                         @"%USERPROFILE%\.vscode\extensions\" + directory.Name + @"\package.json",
                         report.Warning.Length == 0 ? "Manifesto analisado" : "Manifesto com leitura parcial"));
                     foreach (var finding in report.Findings)
-                        alerts.Add(new Alert(@"%USERPROFILE%\.vscode\extensions\" + directory.Name + @"\package.json", finding));
+                        alerts.Add(new Alert(@"%USERPROFILE%\.vscode\extensions\" + directory.Name + @"\package.json",
+                            finding, String.IsNullOrEmpty(finding.Evidence) ? report.Digest : finding.Evidence));
                 }
                 incomplete += index.Incomplete;
             }
@@ -50,6 +55,11 @@ namespace DevShield
 
         public void Include(ScanResult result)
         {
+            if (excluded)
+            {
+                result.ExtensionsStatus = "Pasta de extensões locais ignorada nos ajustes";
+                return;
+            }
             result.Alerts.AddRange(alerts);
             result.Coverage[Protection.Extensions] = result.Covered(Protection.Extensions) + count;
             result.FileCount += count;

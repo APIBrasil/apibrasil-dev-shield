@@ -24,6 +24,9 @@ namespace DevShield
 
         public static Snapshot Inspect(Settings settings, SettingsStore store, CancellationToken token)
         {
+            // Uma exclusão de conveniência do painel nunca libera a instalação no terminal.
+            settings = settings.Copy();
+            settings.ExcludedFolders = null;
             var history = new HistoryRecorder(store.History, settings.Folder);
             history.Begin(settings.Folder, "Pré-instalação");
             Action<string,string,string> log = (kind, path, detail) => history.Add(new ActivityEntry(kind, path, detail));

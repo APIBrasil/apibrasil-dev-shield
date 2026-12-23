@@ -21,6 +21,65 @@ namespace DevShield
             SkipRepeatedCodeReferences();
             SkipRepeatedLiterals();
             CheckJwtInSourceAndWorkflow();
+            LocateLiteralsAndDistinguishConfidence();
+            ReopenCredentialAfterReplacement();
+            KeepPasswordAndGenericToken();
+            LocatePrivateKeysAndGitCredentials();
+        }
+
+        private static void LocateLiteralsAndDistinguishConfidence()
+        {
+            var report = FileAnalyzer.Analyze("client.ts", "// exemplo\r\nconst token = process.env.API_TOKEN;\n" +
+                "const password = '" + Fragment + "';\r// ghp_" + Fragment + Fragment);
+            var known = report.Findings.Single(f => f.Title.Contains("GitHub"));
+            var probable = report.Findings.Single(f => !f.Title.Contains("GitHub"));
+            Check.True(known.Detail.Contains("Linha 4.") && known.Detail.Contains("Confiança alta"),
+                "O formato do provedor indica alta confiança na linha exata");
+            Check.True(probable.Detail.Contains("Linha 3.") && probable.Detail.Contains("Confiança média") &&
+                probable.Level == known.Level && probable.Title.Contains("senha"),
+                "Distinguir senha provável do formato conhecido sem baixar a gravidade");
+            Check.True(FileAnalyzer.Analyze("client.ts", "// JWT\n" + JwtSignalsTests.Sample()).Findings.Single()
+                .Detail.Contains("Linha 2."), "Localizar o JWT sem copiar o conteúdo para o relatório");
+        }
+
+        private static void ReopenCredentialAfterReplacement()
+        {
+            foreach (string path in new[] { "client.ts", ".github/workflows/task.yml" })
+            {
+                string line = "token: '" + Fragment + "'\n";
+                var first = FileAnalyzer.Analyze(path, line + line).Findings.Single();
+                var same = FileAnalyzer.Analyze(path, line + line).Findings.Single();
+                var next = FileAnalyzer.Analyze(path, line + line.Replace("92", "93")).Findings.Single();
+                Check.True(first.Evidence.Length > 0 && first.Evidence == same.Evidence &&
+                    first.Evidence != next.Evidence && !first.Evidence.Contains(Fragment),
+                    "Uma segunda credencial trocada exige revisão, mesmo com indicação na mesma linha");
+            }
+        }
+
+        private static void KeepPasswordAndGenericToken()
+        {
+            var report = FileAnalyzer.Analyze("app.ts", "token = '" + Fragment + "'\npassword = '" + Fragment + "'\n");
+            Check.True(report.Findings.Count == 2 && report.Findings.Any(f =>
+                f.Title.Contains("senha") && f.Detail.Contains("Linha 2.")),
+                "Um token provável não pode ocultar a senha gravada em outro campo");
+        }
+
+        private static void LocatePrivateKeysAndGitCredentials()
+        {
+            foreach (string path in new[] { "id_ecdsa", "id_dsa", "id_ed25519", "id_rsa" })
+                Check.True(FileAnalyzer.Analyze(path, "\n-----BEGIN " + "OPENSSH PRIVATE KEY-----\n").Findings.Any(f =>
+                    f.Level == "Alto" && f.Detail.Contains("Linha 2.")), "Reconhecer chaves SSH sem extensão");
+            Check.True(FileAnalyzer.Analyze("local.ppk", "PuTTY-User-" + "Key-File-3: ssh-ed25519\n" +
+                "Private-" + "Lines: 1\n" + Fragment).Findings.Any(f => f.Title.Contains("chave privada")),
+                "Distinguir um arquivo privado PuTTY de texto comum");
+            Check.Equal(0, FileAnalyzer.Analyze("public.ppk", "ssh-ed25519 " + Fragment).Findings.Count,
+                "A extensão sozinha não prova uma chave exposta");
+            string remote = "[remote]\nurl=https://user:" + Fragment + "@example.invalid/repo";
+            var first = FileAnalyzer.Analyze(".git/config", remote).Findings.Single();
+            var second = FileAnalyzer.Analyze(".git/config", remote.Replace("92", "93")).Findings.Single();
+            Check.True(first.Detail.Contains("Linha 2.") && first.Detail.Contains("Confiança") &&
+                !first.Detail.Contains(Fragment) && first.Evidence != second.Evidence,
+                "A troca de senha da URL Git também invalida a decisão anterior");
         }
 
         private static void IgnoreNamesAndReferences()
