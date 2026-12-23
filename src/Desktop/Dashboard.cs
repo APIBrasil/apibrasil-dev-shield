@@ -22,7 +22,7 @@ namespace DevShield
         private readonly DashboardNotice empty;
         private readonly SeverityFilter filter;
         private readonly Panel content;
-        private readonly Button details;
+        private readonly Button clearAlerts, details;
         private readonly Button coverageToggle;
         private readonly CoveragePanel coverage;
         private readonly ActionButton cveFilter;
@@ -170,6 +170,11 @@ namespace DevShield
             // O ListView ainda está ajustando a rolagem em SizeChanged. Espere o layout do painel terminar.
             content.SizeChanged += (s,e) => ResizeColumns();
             Rows.SelectedIndexChanged += (s,e) => { if (!bindingAlerts) ShowSelected(); };
+            clearAlerts = Theme.ButtonAt(content, "Limpar", panelWidth - 476, 332, 104, glyph: "\uE75C");
+            clearAlerts.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            clearAlerts.Height = 34;
+            clearAlerts.AccessibleDescription = "Inclui alertas fora dos filtros. Preserva os arquivos e o histórico.";
+            clearAlerts.Click += (s,e) => ClearArea();
             details = Theme.ButtonAt(content, "Ver detalhes", panelWidth - 362, 332, 140, glyph: "\uE946");
             details.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             details.Height = 34;
@@ -180,7 +185,7 @@ namespace DevShield
 
             detail = Theme.TextAt(content, "", 14, 291, panelWidth - 20, 41, 10.5f, Theme.Ink);
             location = Theme.Place(content, new FolderPath { Font = Theme.Face(10, false), ForeColor = Theme.Muted,
-                AccessibleName = "Arquivo do alerta" }, 14, 337, panelWidth - 388, 24);
+                AccessibleName = "Arquivo do alerta" }, 14, 337, clearAlerts.Left - 26, 24);
             content.Paint += DrawDetailGuide;
             detail.Anchor = location.Anchor = AcrossBottom;
             empty = Theme.Place(content, new DashboardNotice(), 0, 51, panelWidth, 308);
@@ -393,8 +398,7 @@ namespace DevShield
             showLive = true;
             Activity.Reset(Journal);
             ShowingCoverage = false;
-            Areas.UpdateCounts(current);
-            Overview.LoadResult(current);
+            SetPanelAlerts(current == null ? null : current.Alerts);
             onlyCves = false;
             if (current == null && saved != null) Overview.LoadSummary(saved);
             ClearAlertRows();
@@ -455,14 +459,14 @@ namespace DevShield
 
         public void Display(ScanResult result, string osv, string urls, DateTime time, bool previous = false)
         {
+            var nextAlerts = AlertsForDisplay(result);
             savedReading = null;
             usingPrevious = previous;
             preview = true;
             notice = null;
-            Overview.LoadResult(result);
             bool fromHistory = current != null && current.IsSaved;
             current = result;
-            Areas.UpdateCounts(current);
+            SetPanelAlerts(nextAlerts);
 
             lastScan.Text = "Última leitura às " + time.ToString("HH:mm:ss") +
                 "   ·   " + result.Unresolved.ToString("N0") +
@@ -494,7 +498,8 @@ namespace DevShield
             content.Visible = !ShowingCoverage;
             int top = overview ? coverage.Top - 4 : summary.Bottom + 2;
             content.SetBounds(content.Left, top, content.Width, alerts.ClientSize.Height - top - 6);
-            count.Visible = current != null && (!overview || current.Alerts.Count > 0);
+            bool hasAlerts = current != null && Areas.CountFor(area) > 0;
+            count.Visible = current != null && (!overview || hasAlerts);
             Overview.Levels.SelectLevel(filter.SelectedIndex);
             bool canFilter = overview && current != null && Overview.Cves > 0;
             if (!canFilter) onlyCves = false;
@@ -504,10 +509,10 @@ namespace DevShield
             cveFilter.Text = "CVEs (" + Overview.Cves.ToString("N0") + ")";
             cveFilter.AccessibleName = onlyCves ? "Limpar filtro de CVEs" : "Filtrar CVEs, " + Overview.Cves;
             totals.Visible = current != null && !overview;
-            filter.Visible = current != null && current.Alerts.Count > 0;
+            filter.Visible = hasAlerts;
             bool firstScan = current == null && notice == null && scanning && overview;
             Activity.Visible = firstScan;
-            if (current == null || ShowingCoverage) details.Visible = showLocation.Visible = Repair.Visible = false;
+            if (current == null || ShowingCoverage) clearAlerts.Visible = details.Visible = showLocation.Visible = Repair.Visible = false;
             if (firstScan)
             {
                 tableHeader.Visible = Rows.Visible = detail.Visible = location.Visible = empty.Visible = false;
@@ -530,7 +535,9 @@ namespace DevShield
             if (total == 0)
             {
                 Repair.Visible = false;
-                if (filter.SelectedIndex > 0 && current.Alerts.Count > 0)
+                if (!hasAlerts && panelAlerts != current.Alerts && current.Alerts.Exists(a => AreaMenu.Includes(area, a)))
+                    ShowEmpty("Lista de alertas limpa", "Os problemas que persistirem voltarão na próxima verificação.", true);
+                else if (filter.SelectedIndex > 0 && hasAlerts)
                     ShowEmpty("Nenhum alerta com esses filtros", "Escolha outro nível ou limpe os filtros para ver os demais alertas.");
                 else if (current.IsSaved) ShowEmpty("Nenhum alerta na leitura salva", "Aguarde a conferência da pasta para ver o resultado atual.");
                 else if (current.FileCount == 0) ShowEmpty("Nenhum arquivo compatível", "Confira a pasta selecionada e as permissões de leitura.");
@@ -540,6 +547,9 @@ namespace DevShield
                 return;
             }
             empty.Visible = false;
+            clearAlerts.AccessibleName = overview ? "Limpar alertas de todas as áreas" : "Limpar alertas de " + Areas.Text;
+            tips.SetToolTip(clearAlerts, clearAlerts.AccessibleName + ". " + clearAlerts.AccessibleDescription);
+            clearAlerts.Visible = !ShowingCoverage;
             tableHeader.Visible = Rows.Visible = detail.Visible = location.Visible = true;
             ResizeColumns();
             ShowSelected();
@@ -564,15 +574,16 @@ namespace DevShield
             ((ActionButton)AreaAction).Glyph = Areas.Active == Protection.Git ? "\uE8AB" : "\uE713";
         }
 
-        private void ShowEmpty(string title, string instruction)
+        private void ShowEmpty(string title, string instruction, bool cleared = false)
         {
-            details.Visible = showLocation.Visible = Repair.Visible = false;
+            clearAlerts.Visible = details.Visible = showLocation.Visible = Repair.Visible = false;
             tableHeader.Visible = Rows.Visible = detail.Visible = location.Visible = false;
-            int top = current == null || (Areas.Active == Protection.Overview && current.Alerts.Count == 0) ? 0 : tableHeader.Top;
+            int top = current == null || (Areas.Active == Protection.Overview && panelAlerts.Count == 0) ? 0 : tableHeader.Top;
             empty.SetBounds(0, top, content.Width, Activity.Bottom - top);
             empty.Visible = true;
             bool warning = current == null ? notice != null : current.Incomplete > 0 || current.SourceFailed;
-            if (current != null && filter.SelectedIndex > 0 && current.Alerts.Count > 0)
+            if (cleared) empty.SetMessage(title, instruction, "\uE75C", Theme.Sky);
+            else if (current != null && filter.SelectedIndex > 0 && Areas.CountFor(Areas.Active) > 0)
                 empty.SetMessage(title, instruction, "\uE71C", Theme.Accent, "Limpar filtros");
             else if (warning) empty.SetMessage(title, instruction, "\uE7BA", Theme.Amber);
             else if (current == null && !scanning)

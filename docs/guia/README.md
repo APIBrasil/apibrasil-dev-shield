@@ -79,6 +79,12 @@ O monitor verifica novamente os caminhos e o conteúdo dos arquivos. Na mesma co
 
 Use **Cobertura por área** para consultar todas as áreas de proteção. Clique em uma delas para investigar os alertas. Um arquivo pode participar de várias verificações. As contagens de cada área não devem ser somadas para calcular o total de arquivos. O filtro de nível altera a lista sem mudar os totais da pasta.
 
+### Limpar alertas do painel
+
+Clique em **Limpar**, ao lado de **Ver detalhes**, para retirar do painel todos os alertas da área aberta, inclusive os que ficaram fora do filtro ou do limite de 2.000 linhas. Na **Visão geral**, o botão limpa todas as áreas. Se um alerta aparece em **Git** e **Credenciais**, ele sai das duas listas.
+
+O Dev Shield atualiza os contadores e preserva os arquivos, os logs e o histórico. A limpeza não corrige os problemas. Se eles persistirem, voltarão na próxima verificação. Para conferir a pasta de imediato, clique em **Verificar agora**.
+
 ### Localizar um arquivo
 
 Selecione uma linha de **Alertas da pasta** ou de uma área de proteção. Use **Ver detalhes** para ler e copiar o alerta completo. Para localizar o arquivo, clique em **Mostrar no Explorador** ao lado do caminho ou no menu do botão direito.

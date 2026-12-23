@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -69,17 +70,17 @@ namespace DevShield
             return alert.Issue.Area == Protection.Credentials && WorkflowRules.IsWorkflow(alert.RelativePath);
         }
 
-        public void UpdateCounts(ScanResult result)
+        public void UpdateCounts(List<Alert> alerts)
         {
             Array.Clear(counts, 0, counts.Length);
-            if (result != null)
+            if (alerts != null)
             {
-                foreach (var alert in result.Alerts)
+                foreach (var alert in alerts)
                 {
                     counts[(int)Section(alert.Issue.Area)]++;
                     if (IsWorkflowCredential(alert)) counts[(int)Protection.Git]++;
                 }
-                counts[(int)Protection.Overview] = result.Alerts.Count;
+                counts[(int)Protection.Overview] = alerts.Count;
             }
             Invalidate();
         }

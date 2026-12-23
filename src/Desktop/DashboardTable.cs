@@ -9,6 +9,7 @@ namespace DevShield
     {
         private const int MaxRows = 2000;
         private bool bindingAlerts;
+        private List<Alert> panelAlerts;
         private readonly List<Alert> visibleAlerts = new List<Alert>();
         private bool hasPackages;
         // O Windows consulta a mesma linha mais de uma vez, inclusive para desenhar cada coluna.
@@ -17,6 +18,35 @@ namespace DevShield
         private ListViewItem SelectedRow
         {
             get { return Rows.SelectedIndices.Count == 0 ? null : Rows.Items[Rows.SelectedIndices[0]]; }
+        }
+
+        private void SetPanelAlerts(List<Alert> alerts)
+        {
+            panelAlerts = alerts;
+            Areas.UpdateCounts(alerts);
+            Overview.LoadResult(current, alerts);
+        }
+
+        private List<Alert> AlertsForDisplay(ScanResult result)
+        {
+            if (!scanning || !preview || current == null || panelAlerts == current.Alerts) return result.Alerts;
+
+            // O resultado final do OSV completa a prévia da mesma leitura. Novos alertas continuam visíveis.
+            var cleared = new HashSet<string>();
+            foreach (var alert in current.Alerts) cleared.Add(alert.Identity);
+            foreach (var alert in panelAlerts) cleared.Remove(alert.Identity);
+            return result.Alerts.FindAll(alert => !cleared.Contains(alert.Identity));
+        }
+
+        private void ClearArea()
+        {
+            var area = Areas.Active;
+            if (current == null || ShowingCoverage || Areas.CountFor(area) == 0) return;
+            // A leitura original também alimenta o histórico e as notificações do monitor.
+            SetPanelAlerts(area == Protection.Overview ? new List<Alert>() :
+                panelAlerts.FindAll(alert => !AreaMenu.Includes(area, alert)));
+            ClearFilters();
+            Areas.Focus();
         }
 
         private void ClearAlertRows()
@@ -58,7 +88,7 @@ namespace DevShield
             try
             {
                 ClearAlertRows();
-                foreach (var alert in current.Alerts)
+                foreach (var alert in panelAlerts)
                 {
                     if (!AreaMenu.Includes(area, alert) || (onlyCves && !alert.IsCve)) continue;
                     if (level != null && alert.Issue.Level != level) continue;

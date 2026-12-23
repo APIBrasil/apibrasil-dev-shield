@@ -38,6 +38,9 @@ namespace DevShield
                     label => label.Visible && label.Text == "Confira a origem."), "Não exibir informações da seleção anterior");
                 view.Level.SelectedIndex = 1;
                 DesktopTests.Capture(view, "filtered-empty");
+                var notice = view.Rows.Parent.Controls.OfType<DashboardNotice>().Single();
+                Check.True(notice.Action.Visible && notice.ClientRectangle.Contains(notice.Action.Bounds),
+                    "Exibir Limpar filtros por inteiro quando o filtro estiver vazio na janela mínima");
                 view.Level.Focus();
                 Press(view.Level, Keys.Escape);
                 Check.True(view.Level.SelectedIndex == 0 && view.Rows.Items.Count == 1 && details.Visible,
